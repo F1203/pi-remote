@@ -183,8 +183,8 @@ mantener OK = opciones, misma base de estilos `../anime/estilo.css`).
 - **Detalle de película:** sinopsis, año, calidad, nota de IMDb, audio, dirección y elenco; botones
   para ver (o *Seguir viendo · mm:ss* y *Desde el principio*), favoritos, trailer y quitar de
   «Seguir viendo»; abajo, *Más de <género>*.
-- **Reproductor:** un iframe con el servidor elegido (Filemoon, Voe, Mega; Doodstream no se
-  ofrece porque pide un captcha). ↓ abre el panel para cambiar de servidor; el último elegido se recuerda. ←/→ ±10 s, OK pausa. Atrás sale
+- **Reproductor:** un iframe con el servidor elegido (Filemoon, Voe, Doodstream, Mega). ↓ abre el
+  panel para cambiar de servidor; el último elegido se recuerda. ←/→ ±10 s, OK pausa. Atrás sale
   del video.
 - **Seguir viendo:** guarda el progreso si la extensión avisa (como en el modo anime). Al volver a
   una película sigue desde donde quedó.

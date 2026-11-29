@@ -47,7 +47,7 @@ CC_HOST = "https://www.cinecalidad.my"
 CC_EMBED = {
     "OnlineFilemoon":   "https://bysedikamoum.com/e/{data}",
     "OnlineVoe":        "https://voe.sx/e/{data}",
-    # Doodstream no va: pide un captcha antes de reproducir (no se puede resolver con la cruceta)
+    "OnlineDoodstream": "https://doodstream.com/e/{data}",
     "OnlineMega":       "https://mega.nz/embed/{data}",
     "OnlineNetu":       "https://www.zarato.top/watch_video.php?v={data}",
 }
