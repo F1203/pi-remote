@@ -45,10 +45,10 @@ const nombreGenero = (g) => (GENEROS[g] || [g])[0];
 
 // ---------- Mensajes ----------
 let toastT = 0;
-function toast(t) {
+function toast(t, ms = 1600) {
   const el = $('#toast');
   el.textContent = t; el.style.display = 'block';
-  clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 1600);
+  clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, ms);
 }
 function reloj() {
   const d = new Date();
@@ -610,6 +610,7 @@ function verTrailer(id) {
   pintarControles();
 }
 
+const SIN_AUTOPLAY = ['Doodstream'];
 function cargarServidor(srv) {
   const v = viendo;
   v.servidor = srv.server;
@@ -620,8 +621,10 @@ function cargarServidor(srv) {
   f.addEventListener('load', () => { if (viendo === v) $('#cargando').style.display = 'none'; }, { once: true });
   pintarControles();
   abrirControles(false, 5000);
-  // Darle play cuando ya cargó (la extensión hace un clic real si el reproductor lo pide)
+  // Darle play cuando ya cargó (la extensión hace un clic real si el reproductor lo pide).
+  // Doodstream no: pide un captcha y el clic automático lo arruina; se le da play a mano
   const intento = v.intento = Symbol('play');
+  if (SIN_AUTOPLAY.includes(srv.server)) { toast(srv.server + ': resolvé el captcha y dale play con el trackpad', 5000); return; }
   (async () => {
     await sleep(3000);
     if (viendo !== v || v.intento !== intento) return;
