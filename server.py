@@ -294,11 +294,43 @@ async def go_to_sleep():
     send_all(json.dumps({"t": "sleep", "on": True}))
 
 
-async def wake():
+async def resync_outputs():
+    """Vuelve a mandar la señal HDMI (modeset completo). Si la tele se apagó y se volvió a prender
+    mientras la pantalla estaba en reposo, `wlopm --on` solo no alcanza: la Pi queda «prendida» pero
+    la tele no recibe imagen. Cambiar a otro refresco de la misma resolución y volver lo arregla sin
+    tocar las ventanas (mismo tamaño); si no hay otro refresco, se apaga y prende la salida."""
+    try:
+        outs = json.loads(await output(["wlr-randr", "--json"]) or "[]")
+    except ValueError:
+        return
+    for o in outs:
+        if not o.get("enabled"):
+            continue
+        name = o["name"]
+        modes = o.get("modes", [])
+        cur = next((md for md in modes if md.get("current")), None)
+        if not cur:
+            continue
+        fmt = lambda md: f"{md['width']}x{md['height']}@{md['refresh']:.6f}Hz"
+        alt = next((md for md in modes if md["width"] == cur["width"] and md["height"] == cur["height"]
+                    and abs(md["refresh"] - cur["refresh"]) > 0.01), None)
+        if alt:
+            await run("wlr-randr", "--output", name, "--mode", fmt(alt))
+            await run("wlr-randr", "--output", name, "--mode", fmt(cur))
+        else:
+            await run("wlr-randr", "--output", name, "--off")
+            await run("wlr-randr", "--output", name, "--on", "--mode", fmt(cur))
+        logging.info("señal de %s reenviada (%s)", name, fmt(cur))
+
+
+async def wake(force=False):
+    """force: el celular pidió prender la pantalla a propósito (botón del reposo): reenviar la señal
+    aunque el servidor crea que ya estaba prendida."""
     global asleep
-    if asleep:
+    if asleep or force:
         asleep = False
         await run("wlopm", "--on", "*")
+        await resync_outputs()
         send_all(json.dumps({"t": "sleep", "on": False}))
 
 
@@ -438,7 +470,7 @@ async def dispatch(m, client):
     if t == "sleep":
         await go_to_sleep()
         return
-    await wake()  # cualquier otra acción despierta la pantalla
+    await wake(force=(t == "wake"))  # cualquier otra acción despierta la pantalla
     if t == "wake":
         return
     if t == "m":
