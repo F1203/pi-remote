@@ -9,12 +9,15 @@
   --acento2: #8fb3ff;
   --ok: #3ccf8e;
   --radio: 0.7rem;
-  --z: 1; /* zoom de las tarjetas (1, 1.35 o 1.75); lo cambia el botón «Zoom» */
+  /* Zoom (botón «Zoom»): --f agranda toda la letra y las medidas; --z, además, las tarjetas.
+     Tamaño final de una tarjeta = --f × --z: 1 · 1.25 · 1.5 (con 1.5 ocupa ~60% del alto en 16:9) */
+  --f: 1;
+  --z: 1;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 /* Todo se mide en rem y el rem depende del ancho: se ve igual en 720p, 1080p o 4K */
-html { font-size: calc(100vw / 96); background: var(--fondo); }
+html { font-size: calc(100vw / 96 * var(--f)); background: var(--fondo); }
 body {
   margin: 0; background: var(--fondo); color: var(--texto);
   font: 400 1rem/1.35 system-ui, "Segoe UI", Roboto, sans-serif;
@@ -22,8 +25,8 @@ body {
 }
 body.viendo { overflow: hidden; }
 body.viendo #app { display: none; }
-html[data-zoom="2"] { --z: 1.35; }
-html[data-zoom="3"] { --z: 1.75; } /* con 1.75 una tarjeta ocupa ~70% del alto en 16:9 */
+html[data-zoom="2"] { --f: 1.1; --z: calc(1.25 / 1.1); }
+html[data-zoom="3"] { --f: 1.2; --z: calc(1.5 / 1.2); }
 img { display: block; }
 button { font: inherit; color: inherit; }
 
@@ -42,6 +45,13 @@ button { font: inherit; color: inherit; }
   font-size: 1.05rem; color: var(--suave); font-weight: 600;
 }
 .menu.activo { color: var(--texto); background: var(--panel2); }
+/* Con zoom la letra crece: la barra se compacta para seguir entrando en un renglón */
+.menu { white-space: nowrap; }
+html[data-zoom="2"] #barra, html[data-zoom="3"] #barra { gap: 0.2rem; padding: 0 2rem; }
+html[data-zoom="2"] #barra .menu, html[data-zoom="3"] #barra .menu { padding: 0.45rem 0.75rem; }
+html[data-zoom="2"] #barra .marca, html[data-zoom="3"] #barra .marca { margin-right: 0.6rem; }
+html[data-zoom="2"] #barra .pista, html[data-zoom="3"] #barra .pista { display: none; }
+html[data-zoom="2"] #barra .reloj, html[data-zoom="3"] #barra .reloj { margin-left: auto; }
 
 #pantalla { padding: 5.2rem 0 4rem; min-height: 100vh; }
 
