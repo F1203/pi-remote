@@ -7,20 +7,20 @@
 #barra .menu { padding: 0.45rem 0.85rem; }
 
 /* Videos: miniatura 16:9, duración abajo a la derecha, canal debajo del título */
-.tarjeta.video { width: 19rem; }
-.grilla.videos { grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); }
+.tarjeta.video { width: calc(19rem * var(--z)); }
+.grilla.videos { grid-template-columns: repeat(auto-fill, minmax(calc(19rem * var(--z)), 1fr)); }
 .grilla .tarjeta.video, .grilla .tarjeta.canal { width: auto; }
 .insignia.dur { left: auto; top: auto; right: 0.5rem; bottom: 0.6rem; }
 .insignia.vivo { background: var(--acento); }
 
 /* Canales: avatar redondo */
-.tarjeta.canal { width: 11rem; background: none; text-align: center; overflow: visible; }
+.tarjeta.canal { width: calc(11rem * var(--z)); background: none; text-align: center; overflow: visible; }
 .tarjeta.canal .img { aspect-ratio: 1; border-radius: 50%; overflow: hidden; margin: 0.4rem 1rem 0; }
 .tarjeta.canal.foco { transform: scale(1.07); box-shadow: none !important; }
 .tarjeta.canal.foco .img { box-shadow: 0 0 0 0.22rem #fff, 0 0 1.4rem 0.3rem rgba(229, 32, 46, 0.6); }
 .tarjeta.canal .titulo { height: auto; -webkit-line-clamp: 2; }
 .tarjeta.canal .fav { color: #ffcc33; }
-.grilla.canales { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+.grilla.canales { grid-template-columns: repeat(auto-fill, minmax(calc(11rem * var(--z)), 1fr)); }
 
 /* Encabezado de un canal */
 .canal-cab { display: flex; align-items: center; gap: 2rem; padding: 1.2rem 3rem 0; }
@@ -31,6 +31,7 @@
 .aviso-sesion { margin: 1rem 3rem 0; padding: 1rem 1.4rem; border-radius: var(--radio); background: var(--panel); color: var(--suave); font-size: 1.1rem; }
 
 /* Panel del reproductor: también los relacionados */
+#controles { --z: 1; } /* los relacionados del reproductor no se agrandan */
 #controles .fila { margin-top: 0.6rem; }
 #controles .fila h2 { margin: 0 0 0; font-size: 1.15rem; color: var(--suave); }
 #controles .fila-items { padding: 0.9rem 0 0.4rem; scroll-padding: 0; }

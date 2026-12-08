@@ -517,7 +517,20 @@ setInterval(() => {
 }, 700);
 
 // ---------- Acciones ----------
+// Zoom de las tarjetas (1 = chico, 3 = una tarjeta ocupa ~70% del alto). Se recuerda en esta tele
+// y es el mismo para anime, pelis y YouTube (comparten origen, así que comparten localStorage)
+let zoom = 1;
+function ponerZoom(n) {
+  zoom = n;
+  document.documentElement.dataset.zoom = n;
+  const b = document.getElementById('b-zoom');
+  if (b) b.textContent = 'Zoom: ' + n;
+  try { localStorage.setItem('pitv-zoom', n); } catch (e) {}
+}
+try { ponerZoom(+localStorage.getItem('pitv-zoom') || 1); } catch (e) { ponerZoom(1); }
+
 function hacer(acc, el) {
+  if (acc === 'zoom') { ponerZoom(zoom % 3 + 1); if (foco) enfocar(foco, { suave: false }); toast('Zoom ' + zoom + ' de 3'); return {}; }
   if (acc.startsWith('m-')) return hacerMenu(acc);
   if (acc === 'reintentar') { cache.clear(); paginaActual = ''; render(); return {}; }
   if (acc === 'anime') { location.href = '../anime/'; return {}; }
