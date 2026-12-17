@@ -483,31 +483,81 @@ const ESTADOS = [['', 'Todos'], ['emision', 'En emisión'], ['finalizado', 'Fina
 const GENEROS = [['', 'Todos'], ...'accion:Acción aventura:Aventura ciencia-ficcion:Ciencia ficción comedia:Comedia deportes:Deportes drama:Drama fantasia:Fantasía misterio:Misterio recuentos-de-la-vida:Recuentos de la vida romance:Romance seinen:Seinen shoujo:Shoujo shounen:Shounen sobrenatural:Sobrenatural suspenso:Suspenso terror:Terror isekai:Isekai mecha:Mecha escolares:Escolares psicologico:Psicológico superpoderes:Superpoderes artes-marciales:Artes marciales historico:Histórico militar:Militar musica:Música gore:Gore harem:Harem ecchi:Ecchi josei:Josei mahou-shoujo:Mahou shoujo vampiros:Vampiros samurai:Samurái detectives:Detectives espacial:Espacial gourmet:Gourmet infantil:Infantil parodia:Parodia mitologia:Mitología'
   .split(' ').reduce((acc, x) => { if (x.includes(':')) acc.push(x.split(':')); else acc[acc.length - 1][1] += ' ' + x; return acc; }, [])];
 
+const MODOS = [['', 'Todos los elegidos (y)'], ['o', 'Cualquiera de ellos (o)']];
+
 let catalogo = null; // {q, page, pages, cargando}
+// Los filtros se eligen de a uno; los géneros, varios: con «y» (todos a la vez) o con «o» (cualquiera)
+const filtrosDe = (r) => ({ order: r.q.order || '', category: r.q.category || '', status: r.q.status || '', genre: r.q.genre || '', modo: r.q.modo || '' });
+const elegido = (q, clave, v) => (clave === 'genre' && v ? q.genre.split(',').includes(v) : q[clave] === v);
+const enLista = (nombres, o) => new Intl.ListFormat('es', { type: o ? 'disjunction' : 'conjunction' }).format(nombres);
 async function pCatalogo(pant, r) {
-  const q = { order: r.q.order || '', category: r.q.category || '', status: r.q.status || '', genre: r.q.genre || '' };
-  const filtro = (clave, titulo, ops) => `<div class="filtro"><b>${titulo}</b><div class="chips" data-fila="f-${clave}">${ops.map(([v, t]) =>
-    `<button class="chip ${q[clave] === v ? 'activo' : ''}" data-f ${q[clave] === v && clave === 'order' ? 'data-inicial' : ''} data-k="f:${clave}:${v}" data-accion="filtro" data-clave="${clave}" data-v="${v}">${esc(t)}</button>`).join('')}</div></div>`;
-  const qq = Object.fromEntries(Object.entries(q).filter(([, v]) => v));
-  const c = await apiC('catalogo', qq);
-  catalogo = { q: qq, page: c.page, pages: c.pages, cargando: false };
+  const q = filtrosDe(r);
+  const filtro = (clave, titulo, ops) => `<div class="filtro" id="filtro-${clave}"><b>${titulo}</b><div class="chips" data-fila="f-${clave}">${ops.map(([v, t]) =>
+    `<button class="chip ${clave === 'genre' && v ? 'multi' : ''}" data-f ${q[clave] === v && clave === 'order' ? 'data-inicial' : ''} data-k="f:${clave}:${v}" data-accion="filtro" data-clave="${clave}" data-v="${v}">${esc(t)}</button>`).join('')}</div></div>`;
   pant.innerHTML = filtro('order', 'Orden', ORDENES) + filtro('category', 'Tipo', TIPOS) + filtro('status', 'Estado', ESTADOS)
-    + filtro('genre', 'Género', GENEROS)
-    + `<section class="fila"><h2>Catálogo<small>${c.total} series</small></h2>
-       <div class="grilla" data-fila="cat" data-grilla id="cat">${c.results.map((s) => tPortada(s, { sub: s.cat })).join('')
-       || '<div class="vacio">No hay resultados con estos filtros.</div>'}</div></section>`;
+    + filtro('genre', 'Género', GENEROS) + filtro('modo', 'Que tengan', MODOS)
+    + `<section class="fila"><h2>Catálogo<small id="cat-n"></small></h2>
+       <div class="grilla" data-fila="cat" data-grilla id="cat"></div></section>`;
+  pintarFiltros(q);
+  await cargarCatalogo(q);
+  // Al volver de una serie que estaba más abajo: traer hasta la suya
+  const m = memo.get(location.hash);
+  if (m && m.fila === 'cat') for (let n = 0; n < 20 && catalogo && catalogo.page < catalogo.pages && $('#cat') && !$(`#cat [data-k="${CSS.escape(m.k)}"]`); n++) await masCatalogo();
+}
+function pintarFiltros(q) {
+  document.querySelectorAll('#pantalla .chip').forEach((c) => c.classList.toggle('activo', elegido(q, c.dataset.clave, c.dataset.v)));
+  $('#filtro-modo').hidden = !q.genre.includes(','); // solo tiene sentido con dos o más
+}
+async function cargarCatalogo(q) {
+  const generos = q.genre ? q.genre.split(',') : [];
+  const qq = Object.fromEntries(Object.entries(q).filter(([k, v]) => v && (k !== 'modo' || generos.length > 1)));
+  const cual = catalogo = { q: qq, page: 1, pages: 1, cargando: true };
+  const nombres = generos.length > 1 ? enLista(generos.map((g) => (GENEROS.find(([v]) => v === g) || [g, g])[1]), q.modo === 'o') : '';
+  const decir = (...t) => { $('#cat-n').textContent = [nombres, ...t].filter(Boolean).join(' · '); };
+  $('#cat').innerHTML = '<div class="vacio">Buscando…</div>';
+  decir();
+  // La primera vez que se cruza un género hay que leerlo entero
+  const aviso = setTimeout(() => { if (catalogo === cual && $('#cat')) $('#cat').innerHTML = '<div class="vacio">Buscando… La primera vez que se combina un género puede tardar hasta un minuto.</div>'; }, 4000);
+  try {
+    const c = await apiC('catalogo', qq);
+    if (catalogo !== cual || !$('#cat')) return;
+    Object.assign(cual, { page: c.page, pages: c.pages });
+    decir(c.total == null ? '' : c.total === 1 ? '1 serie' : `${c.total}${c.total === 1000 ? ' o más' : ''} series`);
+    $('#cat').innerHTML = c.results.map((s) => tPortada(s, { sub: s.cat })).join('') || '<div class="vacio">No hay resultados con estos filtros.</div>';
+  } catch (e) {
+    if (catalogo !== cual || !$('#cat')) return;
+    if (!foco || !foco.isConnected) throw e; // recién se abre la página: la pantalla de error con «Reintentar»
+    $('#cat').innerHTML = `<div class="vacio">${esc(e.message)}</div>`;
+  } finally { clearTimeout(aviso); cual.cargando = false; }
+}
+// Cambiar un filtro sin rehacer la página: se puede seguir eligiendo mientras busca
+let filtroT = 0;
+function cambiarFiltro({ clave, v }) {
+  const q = filtrosDe(ruta());
+  if (clave === 'genre' && v) {
+    const g = q.genre.split(',').filter(Boolean);
+    q.genre = (g.includes(v) ? g.filter((x) => x !== v) : [...g, v]).join(',');
+  } else if (q[clave] === v) return; else q[clave] = v;
+  const qs = Object.entries(q).filter(([, x]) => x).map(([k, x]) => k + '=' + x).join('&');
+  history.replaceState(history.state, '', '#/catalogo' + (qs ? '?' + qs : ''));
+  paginaActual = location.hash;
+  pintarFiltros(q);
+  catalogo = null; // lo que estaba cargando ya no va
+  $('#cat').innerHTML = '<div class="vacio">Buscando…</div>';
+  clearTimeout(filtroT);
+  filtroT = setTimeout(() => { if (ruta().nombre === 'catalogo' && !catalogo && $('#cat')) cargarCatalogo(q); }, 500);
 }
 // En el catálogo, al llegar cerca del final, traer la página siguiente
 async function masCatalogo() {
   if (!catalogo || catalogo.cargando || catalogo.page >= catalogo.pages || ruta().nombre !== 'catalogo') return;
-  catalogo.cargando = true;
-  const hash = location.hash;
+  const cual = catalogo;
+  cual.cargando = true;
   try {
-    const c = await apiC('catalogo', { ...catalogo.q, page: catalogo.page + 1 });
-    if (location.hash !== hash) return;
-    catalogo.page = c.page;
+    const c = await apiC('catalogo', { ...cual.q, page: cual.page + 1 });
+    if (catalogo !== cual || !$('#cat')) return;
+    cual.page = c.page; cual.pages = c.pages;
     $('#cat').insertAdjacentHTML('beforeend', c.results.map((s) => tPortada(s, { sub: s.cat })).join(''));
-  } catch { toast('No se pudo cargar más'); } finally { catalogo.cargando = false; }
+  } catch { toast('No se pudo cargar más'); } finally { cual.cargando = false; }
 }
 
 async function pHorario(pant) {
@@ -656,12 +706,7 @@ function hacer(acc, el) {
     return {};
   }
   if (acc === 'filtro') {
-    const q = { ...ruta().q, [el.dataset.clave]: el.dataset.v };
-    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v)).toString();
-    history.replaceState(history.state, '', '#/catalogo' + (qs ? '?' + qs : ''));
-    memo.set(location.hash, { k: el.dataset.k, y: scrollY });
-    paginaActual = '';
-    render();
+    cambiarFiltro(el.dataset);
     return {};
   }
   return hacerVideo(acc, el);

@@ -504,22 +504,56 @@ const FILTROS = [
 const barraFiltros = () => FILTROS.map(([clave, titulo, ops]) => `<div class="filtro"><b>${titulo}</b><div class="chips" data-fila="f-${clave}">${ops.map(([v, t]) =>
   `<button class="chip ${filtros[clave] === v ? 'activo' : ''}" data-f data-k="f:${clave}:${v}" data-accion="filtro" data-clave="${clave}" data-v="${v}">${t}</button>`).join('')}</div></div>`).join('');
 
+// Varios géneros a la vez: «a+b» en la dirección son las que tienen los dos (y); «a,b», cualquiera (o)
+let union = '+';
+const generosDe = (g) => (g === 'todas' ? [] : g.split(/[+,]/));
+const tituloGeneros = (g) => (g === 'todas' ? 'Todos los géneros'
+  : new Intl.ListFormat('es', { type: g.includes(',') ? 'disjunction' : 'conjunction' }).format(generosDe(g).map(nombreGenero)));
+const barraGeneros = () => `<div class="filtro"><b>Géneros</b><div class="chips" data-fila="f-genero">${[['todas', 'Todos'], ...Object.entries(GENEROS).map(([g, [n]]) => [g, n])].map(([g, n]) =>
+  `<button class="chip ${g === 'todas' ? '' : 'multi'}" data-f data-k="f:genero:${g}" data-accion="genero" data-g="${g}">${n}</button>`).join('')}</div></div>
+  <div class="filtro" id="filtro-union"><b>Que tengan</b><div class="chips" data-fila="f-union">${[['+', 'Todos los elegidos (y)'], [',', 'Cualquiera de ellos (o)']].map(([u, n]) =>
+  `<button class="chip" data-f data-k="f:union:${u}" data-accion="union" data-u="${u}">${n}</button>`).join('')}</div></div>`;
+function pintarGeneros(g) {
+  const elegidos = generosDe(g);
+  $('#pantalla .titulo-pagina').textContent = tituloGeneros(g);
+  document.querySelectorAll('[data-accion="genero"]').forEach((c) => c.classList.toggle('activo', c.dataset.g === 'todas' ? !elegidos.length : elegidos.includes(c.dataset.g)));
+  document.querySelectorAll('[data-accion="union"]').forEach((c) => c.classList.toggle('activo', c.dataset.u === union));
+  $('#filtro-union').hidden = elegidos.length < 2; // solo tiene sentido con dos o más
+}
+let generoT = 0;
+function cambiarGeneros({ g, u }) {
+  let elegidos = generosDe(ruta().p[1]);
+  if (u) { if (u === union) return; union = u; }
+  else if (g === 'todas') elegidos = [];
+  else elegidos = elegidos.includes(g) ? elegidos.filter((x) => x !== g) : [...elegidos, g];
+  const nuevo = elegidos.join(union) || 'todas';
+  history.replaceState(history.state, '', '#/genero/' + nuevo);
+  paginaActual = location.hash;
+  pintarGeneros(nuevo);
+  generoCarga = null; // lo que estaba cargando ya no va
+  $('#gen-r').innerHTML = ''; $('#mas').textContent = 'Cargando…';
+  clearTimeout(generoT);
+  generoT = setTimeout(() => { if (ruta().nombre === 'genero' && !generoCarga && $('#gen-r')) cargarGenero(ruta().p[1]); }, 500);
+}
+
 async function pGeneros(pant) {
   pant.innerHTML = '<h1 class="titulo-pagina">Géneros</h1>' + barraFiltros() + '<div class="generos" data-fila="gen" data-grilla>'
     + [['todas', ['Todos los géneros', '#e5383b', '#6a040f']], ...Object.entries(GENEROS)].map(([g, [n, c1, c2]], i) =>
       `<button class="genero" data-f ${i ? '' : 'data-inicial'} data-k="g:${g}" data-ir="#/genero/${g}" style="--c1:${c1};--c2:${c2}">${esc(n)}</button>`).join('')
-    + '</div>';
+    + '<button class="genero combinar" data-f data-k="g:combinar" data-ir="#/genero/todas/combinar">Combinar varios…</button></div>';
 }
 
-// Un género: la grilla trae más páginas sola al acercarse al final
+// Un género (o varios): la grilla trae más páginas sola al acercarse al final
 let generoCarga = null;
 async function pGenero(pant, r) {
   const g = r.p[1];
-  pant.innerHTML = `<h1 class="titulo-pagina">${esc(g === 'todas' ? 'Todos los géneros' : nombreGenero(g))}</h1>${barraFiltros()}${grilla('gen-r', '')}<div class="mas" id="mas"></div>`;
+  if (/[+,]/.test(g)) union = g.includes(',') ? ',' : '+';
+  pant.innerHTML = `<h1 class="titulo-pagina"></h1>${barraGeneros()}${barraFiltros()}${grilla('gen-r', '')}<div class="mas" id="mas"></div>`;
+  pintarGeneros(g);
   const todo = cargarGenero(g);
   // Alcanza con las primeras para poder moverse; al volver de una película, esperar a que esté la suya
   await (memo.has(location.hash) ? todo : Promise.race([todo, generoCarga.primeras]));
-  const primera = $('#gen-r .tarjeta');
+  const primera = r.p[2] ? $('[data-accion="genero"]:nth-child(2)') : $('#gen-r .tarjeta'); // «Combinar varios»: a elegir
   if (primera) primera.setAttribute('data-inicial', '');
 }
 function cargarGenero(g) {
@@ -600,6 +634,7 @@ function hacer(acc, el) {
     return {};
   }
   if (acc === 'filtro') { cambiarFiltro(el); return {}; }
+  if (acc === 'genero' || acc === 'union') { cambiarGeneros(el.dataset); return {}; }
   if (acc === 'mas-genero') { if (generoCarga && !generoCarga.cargando) { generoCarga.desdeBoton = $('#gen-r').children.length; masGenero(); } return {}; }
   if (acc === 'quitar') { guardar({ accion: 'quitar', slug: el.dataset.slug }).then(() => { toast('Quitada de «Seguir viendo»'); paginaActual = ''; render(); }); return {}; }
   if (acc === 'vista') {

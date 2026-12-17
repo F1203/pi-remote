@@ -13,6 +13,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from html import unescape
+from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 from pathlib import Path
 
 import listas
@@ -111,11 +113,9 @@ def cc_destacadas():
 POR_PAGINA = 15  # películas por página en los listados del sitio
 
 
-def cc_genero(genero, pagina=1, destacadas=False, k4=False, minimo=0):
-    """Una página de un género («todas»: sin género). Las destacadas y las 4K las filtra el sitio; la
-    puntuación no está en los listados, así que se busca película por película (notas.py la recuerda)."""
-    partes = [g for g in (genero if genero != "todas" else "", "destacada" if destacadas else "") if g]
-    url = CC_HOST + "/" + (f"genero-peliculas/{'+'.join(partes)}/" if partes else "")
+def _cc_listado(partes, pagina, k4):
+    """Una página de un listado: (películas, si es la última)."""
+    url = CC_HOST + "/" + (f"genero-peliculas/{partes}/" if partes else "")
     if pagina > 1:
         url += f"page/{pagina}/"
     if k4:
@@ -123,10 +123,28 @@ def cc_genero(genero, pagina=1, destacadas=False, k4=False, minimo=0):
     try:
         pelis = _cc_tarjetas(_get(url, dura=900))
     except urllib.error.HTTPError as ex:
-        if ex.code != 404 or pagina == 1:
+        if ex.code != 404:
             raise
-        pelis = []  # después de la última página
-    fin = len(pelis) < POR_PAGINA
+        pelis = []  # después de la última página, o una combinación que no tiene ninguna
+    return pelis, len(pelis) < POR_PAGINA
+
+
+def cc_genero(genero, pagina=1, destacadas=False, k4=False, minimo=0):
+    """Una página de un género («todas»: sin género) o de varios: «a+b» las que tienen los dos, «a,b» las
+    que tienen cualquiera. Las destacadas y las 4K las filtra el sitio; la
+    puntuación no está en los listados, así que se busca película por película (notas.py la recuerda)."""
+    if not re.fullmatch(r"[a-z-]+(\+[a-z-]+)*|[a-z-]+(,[a-z-]+)*", genero):
+        raise ValueError("género inválido")
+    genero = "" if genero == "todas" else genero
+    if destacadas and "," in genero:
+        # El sitio no mezcla «y» con «o»: las destacadas de cada género, intercaladas y sin repetir
+        with ThreadPoolExecutor(4) as ex:
+            listados = list(ex.map(lambda g: _cc_listado(g + "+destacada", pagina, k4), genero.split(",")))
+        juntas = [p for ronda in zip_longest(*(l for l, _ in listados)) for p in ronda if p]
+        pelis = list({p["slug"]: p for p in juntas}.values())
+        fin = all(f for _, f in listados)
+    else:
+        pelis, fin = _cc_listado("+".join(g for g in (genero, "destacada" if destacadas else "") if g), pagina, k4)
     vistas = len(pelis)
     if minimo:
         slugs, puntajes = [p["slug"] for p in pelis], {}

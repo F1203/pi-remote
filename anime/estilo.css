@@ -162,6 +162,8 @@ html[data-zoom="2"] #barra .reloj, html[data-zoom="3"] #barra .reloj { margin-le
 }
 .chip.activo { background: var(--acento); color: #fff; }
 .filtro { display: flex; align-items: center; }
+.filtro[hidden] { display: none; }
+.chip.multi.activo::before { content: '✓ '; } /* con el foco encima (blanco) también se ve si está elegido */
 .filtro > b { flex: 0 0 8rem; padding-left: 3rem; color: var(--suave); font-weight: 600; font-size: 0.95rem; }
 .filtro .chips { padding-left: 1rem; flex: 1; }
 

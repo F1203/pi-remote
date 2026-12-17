@@ -3,6 +3,8 @@ __pycache__/
 anime.json
 anime.tmp
 anime-diag.log
+anime-generos.json
+anime-generos.tmp
 youtube.json
 youtube.tmp
 pelis.json

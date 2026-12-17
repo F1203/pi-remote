@@ -132,12 +132,16 @@ los accesos rápidos cambian a **Mi lista**, **Horario** y **Catálogo**.
 - **Inicio:** destacado, *Seguir viendo*, últimos episodios, mi lista, recién agregados, en emisión,
   populares y mejor puntuados. **Serie:** continuar / ver el episodio que toca, agregar a mi lista,
   episodios con captura (✓ = visto; en series largas, de a 50). **Catálogo:** filtros de orden, tipo,
-  estado y género (trae más al bajar). **Horario:** lo que salió hoy, ayer y los días anteriores.
+  estado y género (trae más al bajar); se pueden elegir varios géneros (ver abajo). **Horario:** lo que salió hoy, ayer y los días anteriores.
   **Mi lista** (página y fila del inicio): las series en emisión agrupadas por el día de la semana
   en que salen, empezando por hoy, con una llave arriba de cada grupo que dice el día (sale del
   último episodio publicado según el horario); «Ep N · nuevo» si ese episodio no se vio. Aparte, al
   final: «Próximamente» y «Ya no se emiten».
   **Buscar:** escribe con el teclado del celular. **Audio:** SUB o DUB, se recuerda.
+- **Varios géneros a la vez (Catálogo):** OK sobre cada género lo suma o lo saca (✓). Con dos o más aparece «Que tengan»:
+  *Todos los elegidos (y)* o *Cualquiera de ellos (o)*. animeav1 solo sabe hacer «o»; para «y», `anime_generos.py` guarda qué
+  series tiene cada género en `anime-generos.json` (si falta, la primera vez tarda hasta un minuto; después se le suma
+  lo nuevo cada 12 horas) y las cruza.
 - **Mis listas** (en anime y en pelis, cada uno con las suyas): vienen «Viendo» y «Pendientes», y se
   crean otras. Mantener OK sobre un título → «☰ Listas…» lo pone o lo saca (también desde su página).
   En «Mis listas» de la barra están todas; al entrar a una se cambia el nombre, se sube o se borra. Las
@@ -229,6 +233,9 @@ mantener OK = opciones, misma base de estilos `../anime/estilo.css`).
   En Doodstream no se da play solo (pide un captcha): se resuelve y se le da play con el trackpad. ↓ abre el
   panel para cambiar de servidor; el último elegido se recuerda. ←/→ ±10 s, OK pausa. Atrás sale
   del video.
+- **Varios géneros a la vez:** en Géneros, «Combinar varios…», o la fila «Géneros» dentro de cualquiera. Con dos o más
+  aparece «Que tengan»: *Todos los elegidos (y)* o *Cualquiera de ellos (o)*. En la dirección, `#/genero/accion+fantasia`
+  es «y» y `#/genero/accion,fantasia` es «o»; las dos las resuelve el sitio.
 - **Filtros en Géneros** (en la pantalla de géneros y dentro de cada uno, también en «Todos los géneros»): solo
   destacadas, puntuación (★ 6, 7 u 8 o más) y 4K. Se combinan y se mantienen mientras la app esté abierta. La puntuación no está
   en los listados: se busca película por película (la primera vez tarda) y queda en `notas.json`.

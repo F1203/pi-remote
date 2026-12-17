@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import anime_generos
 import listas
 import notas
 
@@ -133,7 +134,13 @@ FILTROS = ("search", "genre", "category", "status", "order", "letter", "page")
 
 def catalogo(q):
     query = {k: q[k] for k in FILTROS if q.get(k)}
-    d = _datos("/catalogo", query, dura=900)
+    generos = list(dict.fromkeys(g for g in query.pop("genre", "").split(",") if g))
+    if len(generos) > 1 and q.get("modo") != "o":  # las que tienen todos: el sitio no sabe, se cruzan acá
+        pagina = max(1, int(query.pop("page", 1)))
+        c = anime_generos.buscar(lambda qq: _datos("/catalogo", qq, dura=0), generos, query, pagina)
+        return {**c, "results": [_serie_corta(m) for m in c["results"]]}
+    # Con varios géneros, el sitio trae las que tienen cualquiera de ellos
+    d = _datos("/catalogo", [*query.items(), *(("genre", g) for g in generos)], dura=900)
     pag = d.get("pagination") or {}
     return {"results": [_serie_corta(m) for m in d.get("results") or []],
             "page": pag.get("currentPage", 1), "pages": pag.get("totalPages", 1),
