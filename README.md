@@ -37,6 +37,10 @@ derecha (o arriba) sube y a la izquierda (o abajo) baja; se puede seguir fuera d
 Cada estría es un 2 % y una vibración cortita; en 0 % y 100 % vibra más fuerte y se traba (en iPhone no
 vibra: Safari no lo permite). Mensaje: `{t: "vol", v: 45}`; el servidor contesta `{t: "volst", v, muted}`.
 
+## Apagar y reiniciar
+
+Botón rojo: dos toques seguidos apagan; mantenerlo apretado abre un menú con **Apagar** y **Reiniciar**.
+
 ## Ajustes
 
 En ⚙ se ajusta **Doble toque**: el tiempo máximo entre dos toques para que cuenten como doble clic
@@ -105,6 +109,11 @@ En modo tele, la cruceta sirve para usar YouTube (y otros sitios) en Brave como 
 El servidor reenvía `{t: "nav", a: ...}` a la extensión (`bg.js` → `tv.js` de la pestaña activa).
 Si la extensión no responde, manda teclas parecidas (flechas, Enter, Alt+←, Ctrl+L).
 Después de cambiar la extensión hay que recargarla en `brave://extensions`.
+
+## Botones Anime, Pelis y YouTube
+
+Funcionan desde cualquier programa: el servidor trae Brave al frente (`ventanas.py`, aunque esté minimizado
+o tapado por algo en pantalla completa) y abre esa página en la pestaña activa. Si Brave está cerrado, lo arranca.
 
 ## Modo anime
 

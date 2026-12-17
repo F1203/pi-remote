@@ -18,6 +18,7 @@ from websockets.http11 import Response
 import anime
 import pelis
 import youtube
+import ventanas
 import ble
 
 PORT = 8080
@@ -464,8 +465,35 @@ NAV_ACTIONS = set(NAV_KEYS) | {"home", "subs", "horario", "catalogo", "anime", "
 tv_state = {"watch": False, "site": ""}  # si la pestaña activa de Brave es un video de YouTube (lo avisa la extensión)
 
 
+APPS = {"anime", "pelis", "youtube"}  # botones del celular que abren estas pantallas en Brave
+
+
+async def open_browser(url):
+    """Abre la dirección en Brave (lo arranca si está cerrado), fuera de este servicio para que no
+    se cierre al reiniciarlo."""
+    await run("systemd-run", "--user", "--collect", "--quiet",
+              "/usr/bin/brave-browser-stable", "--force-device-scale-factor=1.5", url)
+
+
+async def open_app(name):
+    """Anime, Pelis y YouTube: traer Brave al frente, esté lo que esté en pantalla, y abrir esa página."""
+    try:
+        front = await asyncio.to_thread(ventanas.bring_to_front, "brave-browser")
+    except Exception as ex:
+        logging.warning("no se pudo traer Brave al frente: %s", ex)
+        front = bool(extensions)
+    if front:
+        await asyncio.sleep(0.15)  # que la extensión se entere de qué ventana quedó activa
+        if await ask_extension({"t": "nav", "a": name}):
+            return
+    await open_browser(f"http://127.0.0.1:{PORT}/{name}/")
+
+
 async def nav(action):
     """Cruceta del modo tele. Devuelve si quedó enfocado un campo de texto (para abrir el teclado)."""
+    if action in APPS:
+        await open_app(action)
+        return False
     res = await ask_extension({"t": "nav", "a": action})
     if res:
         if res.get("key") in KEYS:  # p. ej. "f" en YouTube: la pantalla completa necesita una tecla real
@@ -539,6 +567,10 @@ async def dispatch(m, client):
     if t == "poweroff":
         logging.info("apagando la Raspberry Pi por pedido del celular")
         await run("systemctl", "poweroff")
+        return
+    if t == "reboot":
+        logging.info("reiniciando la Raspberry Pi por pedido del celular")
+        await run("systemctl", "reboot")
         return
     if t == "sleep":
         await go_to_sleep()

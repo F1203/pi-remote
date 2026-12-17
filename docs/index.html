@@ -42,6 +42,13 @@
   #sleepov { display:none; position:fixed; inset:0; z-index:5; background:rgba(8,10,12,.92); color:var(--fg); font-size:22px; text-align:center; align-items:center; justify-content:center; flex-direction:column; line-height:1.6; }
   #sleepov small { color:var(--muted); font-size:15px; }
   body.asleep #sleepov { display:flex; }
+  /* Menú de encendido (mantener apretado el botón) */
+  #powermenu { display:none; position:fixed; inset:0; z-index:5; background:rgba(8,10,12,.85); align-items:center; justify-content:center; }
+  #powermenu.show { display:flex; }
+  #powermenu > div { display:flex; flex-direction:column; gap:10px; width:min(80vw, 300px); }
+  #powermenu button { min-height:64px; font-size:19px; border-radius:14px; }
+  #pmoff { background:#c62828; color:#fff; }
+  #pmcancel { background:transparent; color:var(--muted); }
   #connov { display:none; position:fixed; inset:0; z-index:6; background:rgba(8,10,12,.95); color:var(--fg); text-align:center; align-items:center; justify-content:center; flex-direction:column; gap:18px; padding:24px; line-height:1.5; }
   body.offline #connov { display:flex; }
   #connov h1 { margin:0; font-size:24px; font-weight:600; }
@@ -53,6 +60,7 @@
   body.tv #tvpad { display:flex; }
   body.tv #padwrap, body.tv #clickrow { display:none; }
   #tvpad .row > button { font-size:15px; }
+  body[data-site=youtube] #tvpad .row:first-child > button { font-size:13px; padding-left:1px; padding-right:1px; } /* son siete */
   #dpadwrap { flex:1; display:flex; align-items:center; justify-content:center; min-height:0; position:relative; container-type:size; }
   #dpad { position:relative; width:min(100%, 100cqh, 340px); aspect-ratio:1; border-radius:50%; background:var(--panel); container-type:size; }
   #dpad button { position:absolute; padding:0; min-height:0; border-radius:50%; background:transparent; }
@@ -78,7 +86,6 @@
   .site-yt, .site-anime, .site-app, .site-ytapp, .site-pelisapp { display:none !important; }
   body[data-site=youtube] .site-yt { display:block !important; }
   body[data-site=animeav1] .site-anime, body[data-site=anime] .site-app, body[data-site=ytapp] .site-ytapp, body[data-site=pelisapp] .site-pelisapp { display:flex !important; }
-  body[data-site=anime] .no-anime, body[data-site=ytapp] .no-ytapp, body[data-site=pelisapp] .no-pelis { display:none !important; }
   /* Volumen: ruedita como la del ratón vista desde arriba, en el lugar de dos botones */
   .volwheel { flex:2; min-width:0; margin:0 3px; position:relative; border-radius:10px; overflow:hidden; background:#07090b; touch-action:none; }
   .volwheel canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
@@ -89,7 +96,7 @@
 <body>
 <div id="app">
   <div class="row">
-    <button id="powerbtn" data-icon="power" title="Apagar la Raspberry Pi (tocar dos veces)"></button>
+    <button id="powerbtn" data-icon="power" title="Tocar dos veces: apagar. Mantener: apagar o reiniciar"></button>
     <button data-k="Tab" data-mods="ctrl,shift" data-icon="tabprev" title="Pestaña anterior"></button>
     <button data-k="Tab" data-mods="ctrl" data-icon="tabnext" title="Pestaña siguiente"></button>
     <button data-k="t" data-mods="ctrl" data-kb="1" data-icon="plus" title="Nueva pestaña (abre el teclado)"></button>
@@ -125,9 +132,9 @@
       <button data-nav="home" data-icon="home" title="Inicio de YouTube"> Inicio</button>
       <button data-nav="search" data-icon="search" title="Buscar en YouTube (abre el teclado)"> Buscar</button>
       <button data-nav="subs" data-icon="subs" class="site-yt" title="Suscripciones de YouTube"> Suscrip.</button>
-      <button data-nav="youtube" data-icon="tv" class="no-ytapp" title="Modo YouTube: tu YouTube como una app de tele (seguir viendo, canales favoritos)"> YouTube</button>
-      <button data-nav="anime" data-icon="star" class="no-anime" title="Modo anime: animeav1 como una app de tele (seguir viendo, mi lista)"> Anime</button>
-      <button data-nav="pelis" data-icon="film" class="no-pelis" title="Modo pelis: películas de Cinecalidad como una app de tele"> Pelis</button>
+      <button data-nav="youtube" data-icon="tv" title="Modo YouTube: tu YouTube como una app de tele (seguir viendo, canales favoritos)"> YouTube</button>
+      <button data-nav="anime" data-icon="star" title="Modo anime: animeav1 como una app de tele (seguir viendo, mi lista)"> Anime</button>
+      <button data-nav="pelis" data-icon="film" title="Modo pelis: películas de Cinecalidad como una app de tele"> Pelis</button>
     </div>
     <div class="row site-ytapp">
       <button data-nav="subs" data-icon="subs" title="Suscripciones"> Suscrip.</button>
@@ -206,6 +213,11 @@
   </div>
 </div>
 <div id="sleepov">Pantalla apagada<br><small>Tocá para encender</small></div>
+<div id="powermenu"><div>
+  <button id="pmoff" data-icon="power"> Apagar</button>
+  <button id="pmreboot" data-icon="reload"> Reiniciar</button>
+  <button id="pmcancel">Cancelar</button>
+</div></div>
 <div id="tip"></div>
 <div id="connov">
   <h1>Pi Remote</h1>
@@ -652,7 +664,8 @@
     el.addEventListener('touchcancel', () => { clearTimeout(timer); el.classList.remove('pressed'); });
     el.addEventListener('click', (ev) => { if (!('ontouchstart' in window)) fn(ev); });
   }
-  // Apagar: el primer toque arma el botón (se pone rojo), el segundo dentro de 3 s apaga
+  // Apagar: el primer toque arma el botón (se pone rojo), el segundo dentro de 3 s apaga.
+  // Mantenerlo apretado abre el menú con Apagar y Reiniciar.
   let powerT = 0;
   tap($('powerbtn'), () => {
     const btn = $('powerbtn');
@@ -663,7 +676,15 @@
       btn.classList.add('armed'); showTip(btn, 'Tocá de nuevo para apagar'); vibrate(30);
       powerT = setTimeout(() => btn.classList.remove('armed'), 3000);
     }
+  }, () => {
+    clearTimeout(powerT); $('powerbtn').classList.remove('armed');
+    $('powermenu').classList.add('show');
   });
+  const closePower = () => $('powermenu').classList.remove('show');
+  tap($('pmoff'), () => { closePower(); send({ t: 'poweroff' }); vibrate(80); });
+  tap($('pmreboot'), () => { closePower(); send({ t: 'reboot' }); vibrate(80); });
+  tap($('pmcancel'), () => { closePower(); vibrate(); });
+  $('powermenu').addEventListener('pointerdown', (ev) => { if (ev.target === $('powermenu')) closePower(); });
   tap($('sleepbtn'),() => { send({ t: 'sleep' }); vibrate(30); });
   tap($('sleepov'), () => { send({ t: 'wake' }); vibrate(); });
   let clickSeq = 0;
