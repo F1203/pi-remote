@@ -32,10 +32,10 @@ Corre como servicio de usuario: `systemctl --user restart pi-remote`.
 
 ## Volumen
 
-La perilla de volumen (fila de abajo) abre una rueda grande: girar en sentido horario sube y al revés
-baja (una vuelta = 80 %). También se puede deslizar sin soltar la perilla: arriba o derecha sube. Vibra
-cortito cada 2 % y más fuerte en 0 % y 100 % (en iPhone no vibra: Safari no lo permite). Se cierra sola
-a los 2,5 s o tocando afuera. Mensaje: `{t: "vol", v: 45}`; el servidor contesta `{t: "volst", v, muted}`.
+La ruedita de volumen (fila de abajo) es como la del ratón vista desde arriba: deslizar el dedo a la
+derecha (o arriba) sube y a la izquierda (o abajo) baja; se puede seguir fuera de la ruedita sin soltar.
+Cada estría es un 2 % y una vibración cortita; en 0 % y 100 % vibra más fuerte y se traba (en iPhone no
+vibra: Safari no lo permite). Mensaje: `{t: "vol", v: 45}`; el servidor contesta `{t: "volst", v, muted}`.
 
 ## Ajustes
 
