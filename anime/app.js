@@ -192,6 +192,7 @@ function accion(a) {
     if (a === 'cc') return { media: 'cc' };
     return { media: 'seek', s: a === 'rw5' ? -5 : 5 };
   }
+  if (a === 'next') return siguienteEpisodio();
   if (menuAbierto()) {
     if (a === 'menu' || a === 'back') { Listas.cerrar(); return {}; }
     if (a === 'ok') return enInput ? Listas.hacer('l-guardar') : activar(foco);
@@ -1047,6 +1048,18 @@ function terminoEpisodio() {
   $('#aviso').classList.add('abierto');
   enfocar($('#aviso [data-f]'));
   tic();
+}
+// Botón «Siguiente» del celular
+function siguienteEpisodio() {
+  const v = viendo;
+  if (!v) return { ok: false };
+  if (!v.serie) return {}; // todavía está cargando
+  const sig = v.serie.episodes[v.serie.episodes.indexOf(v.ep) + 1];
+  if (sig === undefined) { toast('Último episodio disponible'); return {}; }
+  v.siguiente = sig;
+  siguienteYa();
+  toast('Episodio ' + sig);
+  return {};
 }
 function siguienteYa() {
   clearTimeout(siguienteT);

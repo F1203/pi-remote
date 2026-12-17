@@ -209,6 +209,8 @@ modo anime (misma cruceta, mantener OK = opciones, misma base de estilos `../ani
 - **Puntero:** en las pantallas de anime, YouTube y pelis (y dentro de sus reproductores) se esconde solo a
   los 2,5 s sin moverse (`content.js`); vuelve al mover el trackpad.
 
+En el celular, con un episodio abierto, **Siguiente** (al lado de Subtítulos y Completa) pasa al episodio que sigue.
+
 ## Modo pelis
 
 Películas de Cinecalidad como una app de tele: `http://<pi>:8080/pelis/`. Se abre con el botón
