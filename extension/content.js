@@ -43,17 +43,41 @@ if (window === top && /^https?:\/\/[^/]+:8080\/anime(\/|$)/.test(location.href))
   if (!anc.length || !/^https?:\/\/[^/]+:8080$/.test(anc[anc.length - 1])) return;
   // En YouTube cualquier video sirve; en los demás, los de menos de un minuto suelen ser publicidad
   const YT = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
-  const elegido = () => [...document.querySelectorAll('video')]
+  const todos = (raiz) => {
+    const v = [...raiz.querySelectorAll('video')];
+    // Algunos reproductores lo esconden en un shadow DOM
+    if (!v.length) raiz.querySelectorAll('*').forEach((el) => el.shadowRoot && v.push(...todos(el.shadowRoot)));
+    return v;
+  };
+  const elegido = () => todos(document)
     .filter((v) => v.readyState > 0 && v.duration > (YT ? 0 : 60) && Number.isFinite(v.duration))
     .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
-  const enviar = (v, extra) => {
-    if (!v) return;
-    try { chrome.runtime.sendMessage({ vprog: { t: v.currentTime, d: v.duration, paused: v.paused, ...extra } }); } catch {}
+  // Cómo va el video: cada segundo y, sin esperar, al pausar, saltar o terminar (ya: guardarlo ahora)
+  let video = null, enviado = 0;
+  const enviar = (extra) => {
+    const v = video;
+    if (!v || !(v.readyState > 0) || !Number.isFinite(v.duration)) return;
+    enviado = performance.now();
+    const quieto = v.paused || v.seeking || v.readyState < 3; // no está avanzando
+    try { chrome.runtime.sendMessage({ vprog: { t: v.currentTime, d: v.duration, paused: v.paused, quieto, ...extra } }).catch(() => {}); } catch {}
   };
-  setInterval(() => { if (!document.hidden) enviar(elegido()); }, 3000);
-  // 'playing' avisa enseguida que arrancó (y la página puede seguir desde donde quedó)
-  document.addEventListener('playing', (ev) => { if (ev.target === elegido()) enviar(ev.target); }, true);
-  document.addEventListener('ended', (ev) => { if (ev.target === elegido()) enviar(ev.target, { ended: true }); }, true);
+  const seguidos = new WeakSet();
+  const buscar = () => {
+    const v = elegido();
+    if (!v || v === video) return;
+    video = v;
+    if (!seguidos.has(v)) {
+      seguidos.add(v);
+      const al = (t, fn) => v.addEventListener(t, () => { if (v === video) fn(); });
+      al('timeupdate', () => { if (performance.now() - enviado >= 1000) enviar(); });
+      ['playing', 'waiting', 'loadedmetadata'].forEach((t) => al(t, () => enviar()));
+      ['pause', 'seeked'].forEach((t) => al(t, () => enviar({ ya: true })));
+      al('ended', () => enviar({ ended: true }));
+    }
+    enviar();
+  };
+  ['loadedmetadata', 'playing'].forEach((t) => document.addEventListener(t, buscar, true));
+  setInterval(() => { buscar(); if (performance.now() - enviado > 3000) enviar(); }, 1000);
   // Modo YouTube: el video no se puede ver fuera de YouTube (o no existe): avisar a la página
   if (YT) {
     let avisado = false;

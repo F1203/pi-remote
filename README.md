@@ -123,9 +123,14 @@ los accesos rápidos cambian a **Mi lista**, **Horario** y **Catálogo**.
   mano se recuerda). Episodios siempre lleva a la página de la serie (Atrás, en cambio, vuelve a
   donde se estaba). Al terminar un episodio pasa solo al siguiente en 10 s.
   Al volver a un episodio sigue desde donde quedó.
+- **Progreso:** se guarda el segundo exacto al salir, pausar, saltar o cerrar la página (y cada 5 s), y
+  cada episodio recuerda el suyo. Al cambiar de servidor o de audio sigue en el mismo punto. El código
+  es común con el modo pelis: `anime/progreso.js`; quien informa es la extensión (`content.js`).
 - **Visto = solo falta el ending:** un episodio cuenta como terminado (✓) si le quedan 2½ minutos o
-  menos (en los de menos de 15 minutos, el último 10 %). En «Seguir viendo» aparece entonces el
-  episodio siguiente, desde el principio; si todavía no salió, la serie no aparece.
+  menos (en los de menos de 15 minutos, el último 10 %; en las películas, 7 a 8 minutos). En «Seguir
+  viendo» aparece entonces el siguiente sin ver; si todavía no salió, la serie no aparece. Si fue por
+  adelantar de más y se vuelve atrás, se desmarca. **A mano** (mantener OK): un episodio, todos hasta
+  ese, o la serie entera. Una serie finalizada con todo visto lleva ✓ en su tarjeta.
 - **Cómo funciona:** `anime.py` lee los datos de animeav1 (`/<página>/__data.json` de SvelteKit) y
   los entrega simplificados en `/anime/api/...`; también guarda mi lista, seguir viendo, vistos y
   preferencias en `anime.json`. La página tiene `<html data-pitv-app>`: con eso `tv.js` no la
@@ -190,8 +195,9 @@ mantener OK = opciones, misma base de estilos `../anime/estilo.css`).
   En Doodstream no se da play solo (pide un captcha): se resuelve y se le da play con el trackpad. ↓ abre el
   panel para cambiar de servidor; el último elegido se recuerda. ←/→ ±10 s, OK pausa. Atrás sale
   del video.
-- **Seguir viendo:** guarda el progreso si la extensión avisa (como en el modo anime). Al volver a
-  una película sigue desde donde quedó.
+- **Seguir viendo:** guarda el segundo exacto (como el modo anime, con la extensión) y al volver sigue
+  desde ahí. Cuando faltan 7 a 8 minutos (los créditos) la película queda **vista** (✓) y sale de la
+  fila; también se marca o desmarca a mano, en su página o manteniendo OK.
 - **Opciones (mantener OK, o clic derecho del trackpad):** ver película, información, agregar/quitar
   de favoritos, quitar de «Seguir viendo». Un clic del trackpad hace lo mismo que OK.
 - **Cómo funciona:** `pelis.py` scrapea el HTML de Cinecalidad (cartelera, búsqueda, página de cada

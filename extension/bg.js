@@ -129,7 +129,13 @@ async function mediaCmd(cmd, s) {
 
 // Se ejecuta en cada frame: lleva el video a ese segundo (si ya cargó lo suficiente)
 function seekTo(t) {
-  const v = [...document.querySelectorAll('video')].filter((x) => x.readyState > 0 && x.duration > t)
+  const videos = [];
+  const collect = (root) => {
+    root.querySelectorAll('video').forEach((v) => videos.push(v));
+    root.querySelectorAll('*').forEach((el) => el.shadowRoot && collect(el.shadowRoot));
+  };
+  collect(document);
+  const v = videos.filter((x) => x.readyState > 0 && x.duration > t)
     .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
   if (!v) return false;
   v.currentTime = t;

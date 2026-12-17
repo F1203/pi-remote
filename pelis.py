@@ -250,8 +250,14 @@ def _leer():
         e = {}
     e.setdefault("favoritos", {})   # slug -> {title, img, url, sitio, fecha}
     e.setdefault("viendo", {})      # slug -> {title, img, url, sitio, t, d, servidor, fecha}
+    if "vistas" not in e:           # slug -> {title, img, url, fecha}
+        # La primera vez: las que habían quedado en los créditos
+        e["vistas"] = {k: {"title": v["title"], "img": v["img"], "url": v["url"], "fecha": v["fecha"]}
+                       for k, v in e["viendo"].items() if v["d"] >= 3600 and v["d"] - v["t"] <= 420}
+        for k in e["vistas"]:
+            e["viendo"].pop(k)
     e.setdefault("servidor", "")    # último servidor elegido a mano
-    for lista in (e["favoritos"], e["viendo"]):
+    for lista in (e["favoritos"], e["viendo"], e["vistas"]):
         for v in lista.values():
             if v.get("img", "").startswith("/"):
                 v["img"] = _absoluta(v["img"])
@@ -290,6 +296,13 @@ def guardar(q):
             if len(e["viendo"]) > 100:
                 for k in sorted(e["viendo"], key=lambda k: e["viendo"][k]["fecha"])[:30]:
                     e["viendo"].pop(k, None)
+        elif acc == "vista" and slug:
+            if q.get("on") == "1":
+                e["vistas"][slug] = {"title": q.get("title", "")[:200], "img": q.get("img", "")[:400],
+                                     "url": q.get("url", "")[:400], "fecha": time.time()}
+                e["viendo"].pop(slug, None)
+            else:
+                e["vistas"].pop(slug, None)
         elif acc == "quitar" and slug:
             e["viendo"].pop(slug, None)
         else:

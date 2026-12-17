@@ -158,10 +158,56 @@ def _leer():
         e = {}
     e.setdefault("audio", "SUB")
     e.setdefault("lista", {})    # slug -> {id, title, agregado}
-    e.setdefault("viendo", {})   # slug -> {id, title, ep, t, d, fecha}
+    # slug -> {id, title, ep, t, d, visto, fecha, eps}: el último episodio y, en eps, hasta dónde se vio
+    # cada uno de los que quedaron a medias ({"3": [t, d]})
+    e.setdefault("viendo", {})
+    for v in e["viendo"].values():
+        v.setdefault("eps", {_clave(v["ep"]): [v["t"], v["d"]]} if v.get("t") else {})
     e.setdefault("vistos", {})   # slug -> [números de episodio]
+    e.setdefault("completas", {})  # slug -> True: serie finalizada con todos los episodios vistos
     e.setdefault("servidor", "")  # último servidor elegido a mano
     return e
+
+
+def _ep(x):
+    """Número de episodio: 3 (no 3.0) o 3.5."""
+    n = float(x)
+    return int(n) if n == int(n) else n
+
+
+def _clave(x):
+    return str(_ep(x))
+
+
+def _marcar_vistos(e, slug, q):
+    eps = [_ep(x) for x in (q.get("eps") or q.get("ep", "")).split(",") if x]
+    on = q.get("on", "1") == "1"
+    vistos = set(e["vistos"].get(slug, []))
+    vistos = vistos | set(eps) if on else vistos - set(eps)
+    e["vistos"][slug] = sorted(vistos)
+    if not vistos:
+        e["vistos"].pop(slug)
+    if q.get("completa") == "1":
+        e["completas"][slug] = True
+    else:
+        e["completas"].pop(slug, None)
+    if not eps:
+        return
+    v = e["viendo"].get(slug)
+    if v:
+        for x in eps:
+            v["eps"].pop(_clave(x), None)
+    if on:
+        ultimo = max(eps)
+        if not v or ultimo >= v["ep"]:  # lo próximo a ver es lo que sigue a este
+            e["viendo"][slug] = {"id": q.get("id") or (v or {}).get("id"), "title": q.get("title") or (v or {}).get("title", ""),
+                                 "ep": ultimo, "t": 0, "d": 0, "visto": True, "fecha": time.time(),
+                                 "eps": v["eps"] if v else {}}
+    elif v and v["ep"] in eps:
+        if vistos:
+            v.update({"t": 0, "d": 0, "visto": False})
+        else:
+            e["viendo"].pop(slug)
 
 
 def _escribir(e):
@@ -185,16 +231,13 @@ def guardar(q):
             else:
                 e["lista"].pop(slug, None)
         elif acc == "progreso" and slug:
-            ep = float(q.get("ep", 0))
-            ep = int(ep) if ep == int(ep) else ep
-            e["viendo"][slug] = {"id": q.get("id"), "title": q.get("title", ""), "ep": ep,
-                                 "t": float(q.get("t", 0)), "d": float(q.get("d", 0)), "fecha": time.time()}
-        elif acc == "visto" and slug:
-            ep = float(q.get("ep", 0))
-            ep = int(ep) if ep == int(ep) else ep
-            vistos = set(e["vistos"].get(slug, []))
-            vistos.add(ep)
-            e["vistos"][slug] = sorted(vistos)
+            ep, t, d = _ep(q.get("ep", 0)), float(q.get("t", 0)), float(q.get("d", 0))
+            eps = (e["viendo"].get(slug) or {}).get("eps", {})
+            eps[_clave(ep)] = [t, d]
+            e["viendo"][slug] = {"id": q.get("id"), "title": q.get("title", ""), "ep": ep, "t": t, "d": d,
+                                 "visto": False, "fecha": time.time(), "eps": eps}
+        elif acc in ("vistos", "visto") and slug:
+            _marcar_vistos(e, slug, q)
         elif acc == "quitar" and slug:  # sacarlo de «seguir viendo»
             e["viendo"].pop(slug, None)
         else:

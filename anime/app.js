@@ -16,8 +16,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-async function api(ruta, q = {}) {
-  const r = await fetch('api/' + ruta + '?' + new URLSearchParams(q));
+async function api(ruta, q = {}, opciones) {
+  const r = await fetch('api/' + ruta + '?' + new URLSearchParams(q), opciones);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
   return j;
@@ -29,11 +29,9 @@ async function apiC(ruta, q = {}) {
   return cache.get(k);
 }
 
-let estado = { audio: 'SUB', lista: {}, viendo: {}, vistos: {}, servidor: '' };
-async function guardar(q) {
-  try { const r = await api('guardar', q); if (r.estado) estado = r.estado; } catch (e) { console.warn(e); }
-  pintarAudio();
-}
+let estado = { audio: 'SUB', lista: {}, viendo: {}, vistos: {}, completas: {}, servidor: '' };
+const { guardar, listo, alCerrar } = Progreso.cola(api, (e) => { estado = e; pintarAudio(); });
+alCerrar(() => guardarProgreso());
 
 // ---------- Mensajes ----------
 let toastT = 0;
@@ -308,6 +306,8 @@ async function render() {
   const pant = $('#pantalla');
   pant.innerHTML = '<div class="estado">Cargando…</div>';
   enfocar(null);
+  await listo(); // lo recién visto, ya guardado
+  if (paginaActual !== h) return;
   try {
     const pagina = { inicio: pInicio, serie: pSerie, catalogo: pCatalogo, horario: pHorario, buscar: pBuscar, lista: pLista }[r.nombre] || pInicio;
     await pagina(pant, r);
@@ -331,7 +331,7 @@ function inicial() {
 function tPortada(s, { sub = '', insignia = '' } = {}) {
   return `<div class="tarjeta" data-f data-k="s:${esc(s.slug)}" data-ir="#/serie/${esc(s.slug)}" ${datosSerie(s)}>
     <div class="img"><img loading="lazy" src="${IMG.portada(s.id)}" data-alt="${IMG.mini(s.id)}" alt="">
-    ${insignia ? `<span class="insignia">${esc(insignia)}</span>` : ''}</div>
+    ${insignia ? `<span class="insignia">${esc(insignia)}</span>` : ''}${estado.completas[s.slug] ? '<span class="insignia visto">✓</span>' : ''}</div>
     <div class="titulo ${sub ? 'con-sub' : ''}">${esc(s.title)}</div>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>`;
 }
 function tEpisodio(s, n, { titulo, sub = '', k, progreso, visto, inicialAttr = '', ir } = {}) {
@@ -346,34 +346,38 @@ function fila(id, titulo, html, extra = '') {
   return html ? `<section class="fila"><h2>${titulo}${extra}</h2><div class="fila-items" data-fila="${id}">${html}</div></section>` : '';
 }
 
-// Un episodio está visto si solo falta el ending: 2½ minutos o menos (en los episodios cortos,
-// de menos de 15 minutos, el último 10 %)
-const FINAL = 150;
-function terminado(t, d) {
-  return d > 0 && d - t <= (d >= 900 ? FINAL : d * 0.1);
+const terminado = Progreso.terminado;
+// Hasta dónde se vio un episodio: {t, d} o null (cada episodio recuerda lo suyo)
+function progresoEp(slug, ep) {
+  const g = ((estado.viendo[slug] || {}).eps || {})[ep];
+  return g ? { t: g[0], d: g[1] } : null;
+}
+function marcarVistos(serie, eps, on) {
+  const vistos = new Set(estado.vistos[serie.slug] || []);
+  eps.forEach((n) => (on ? vistos.add(n) : vistos.delete(n)));
+  const completa = serie.status === 'Finalizado' && serie.episodes.length > 0 && serie.episodes.every((n) => vistos.has(n));
+  return guardar({ accion: 'vistos', slug: serie.slug, id: serie.id, title: serie.title, eps: eps.join(','), on: on ? 1 : 0, completa: completa ? 1 : 0 });
 }
 
-// Lo que conviene ver de una serie: el episodio a medias o el siguiente al último visto
+// Lo que conviene ver de una serie: el episodio a medias o el primero sin ver después del último visto
 function proximo(slug, episodios) {
-  const v = estado.viendo[slug];
-  if (!v) return null;
-  if (!terminado(v.t, v.d)) return { ep: v.ep, t: v.t, d: v.d };
-  if (episodios) {
-    const sig = episodios.find((n) => n > v.ep);
-    return sig !== undefined ? { ep: sig, t: 0, d: 0 } : null;
-  }
-  return { ep: v.ep, t: v.t, d: v.d, terminado: true };
+  const v = estado.viendo[slug], vistos = estado.vistos[slug] || [];
+  if (v && !v.visto && !terminado(v.t, v.d)) return { ep: v.ep, t: v.t, d: v.d };
+  if (!v && !vistos.length) return null;
+  const ultimo = v ? v.ep : Math.max(...vistos);
+  const sig = episodios.find((n) => n > ultimo && !vistos.includes(n));
+  return sig !== undefined ? { ep: sig, t: 0, d: 0, ...progresoEp(slug, sig) } : null;
 }
-// «Seguir viendo»: el episodio a medias o, si ya se terminó (solo quedaba el ending), el siguiente
-// desde el principio. Si no hay siguiente todavía (al día), la serie no aparece.
+// «Seguir viendo»: el episodio a medias o, si ya se terminó (solo quedaba el ending), el siguiente.
+// Si no hay siguiente todavía (al día), la serie no aparece.
 async function seguirViendo() {
   const items = Object.entries(estado.viendo).sort((a, b) => b[1].fecha - a[1].fecha).slice(0, 20);
   const out = await Promise.all(items.map(async ([slug, v]) => {
     const s = { slug, id: v.id, title: v.title };
-    if (!terminado(v.t, v.d)) return { s, ep: v.ep, t: v.t, d: v.d };
+    if (!v.visto && !terminado(v.t, v.d)) return { s, ep: v.ep, t: v.t, d: v.d };
     const serie = await apiC('serie', { slug }).catch(() => null);
-    const sig = serie && serie.episodes.find((n) => n > v.ep);
-    return sig !== undefined && serie ? { s, ep: sig, t: 0, d: 0, siguiente: true } : null;
+    const sig = serie && proximo(slug, serie.episodes);
+    return sig ? { s, ...sig, siguiente: !sig.t } : null;
   }));
   return out.filter(Boolean);
 }
@@ -425,9 +429,9 @@ async function pSerie(pant, r) {
   const enLista = estado.lista[slug];
   const primero = eps[0];
   let boton;
-  if (prox && !prox.terminado) boton = prox.t > 30 ? `▶ Continuar ep ${prox.ep} (${mmss(prox.t)})` : `▶ Ver episodio ${prox.ep}`;
+  if (prox) boton = prox.t > 5 ? `▶ Continuar ep ${prox.ep} (${mmss(prox.t)})` : `▶ Ver episodio ${prox.ep}`;
   else if (primero !== undefined) boton = `▶ Ver episodio ${primero}`;
-  const epBoton = prox && !prox.terminado ? prox.ep : primero;
+  const epBoton = prox ? prox.ep : primero;
   // Series largas: los episodios de a 50 (una fila de rangos para elegir)
   const BLOQUE = 50;
   const bloques = [];
@@ -448,10 +452,10 @@ async function pSerie(pant, r) {
       </div></div></section>
     ${bloques.length > 1 ? `<div class="chips" data-fila="bloques">${bloques.map((b, i) =>
       `<button class="chip ${i === rq ? 'activo' : ''}" data-f data-k="b:${i}" data-accion="bloque" data-b="${i}">${b[0]}–${b[b.length - 1]}</button>`).join('')}</div>` : ''}
-    <section class="fila"><h2>Episodios</h2><div class="grilla ancha" data-fila="eps" data-grilla>
+    <section class="fila"><h2>Episodios${vistos.size ? `<small>${eps.filter((n) => vistos.has(n)).length} de ${eps.length} vistos</small>` : ''}</h2><div class="grilla ancha" data-fila="eps" data-grilla>
       ${(bloques[rq] || []).map((n) => {
-        const v = estado.viendo[slug];
-        const p = v && v.ep === n && v.d ? v.t / v.d : 0;
+        const g = progresoEp(slug, n);
+        const p = g && g.d ? g.t / g.d : 0;
         return tEpisodio(s, n, { titulo: `Episodio ${n}`, visto: vistos.has(n), progreso: p });
       }).join('') || '<div class="vacio">Todavía no hay episodios.</div>'}
     </div></section>
@@ -668,22 +672,24 @@ async function ver(slug, n) {
   $('#cargando').textContent = 'Cargando…';
   $('#cargando').style.display = '';
   enfocar(null);
-  const v = viendo = { slug, ep, inicio: Date.now(), reanudado: false, visto: false, ultimo: null };
+  const v = viendo = { slug, ep, inicio: Date.now(), ultimo: null };
   if (!winFull) { winFull = true; aExt({ winFull: true }); }
   aExt({ watch: true });
   try {
     const [serie, epi] = await Promise.all([apiC('serie', { slug }), api('episodio', { slug, n: ep })]);
+    await listo();
     if (viendo !== v) return;
     v.serie = serie; v.embeds = epi.embeds;
     const audios = Object.keys(epi.embeds).filter((k) => epi.embeds[k].length);
     if (!audios.length) throw new Error('Este episodio no tiene reproductores.');
     v.audio = audios.includes(estado.audio) ? estado.audio : audios[0];
     if (v.audio !== estado.audio) toast(`Sin ${estado.audio}: ${v.audio === 'DUB' ? 'doblado' : 'subtitulado'}`);
-    const guardado = estado.viendo[slug];
-    v.desde = guardado && guardado.ep === ep && guardado.t > 20 && !terminado(guardado.t, guardado.d) ? guardado.t : 0;
+    const guardado = progresoEp(slug, ep);
+    v.desde = guardado && guardado.t > 5 && !terminado(guardado.t, guardado.d) ? guardado.t : 0;
+    v.vistoAntes = (estado.vistos[slug] || []).includes(ep);
     cargarServidor(elegirServidor(epi.embeds[v.audio], estado.servidor));
     // Que figure en «seguir viendo» aunque no llegue el progreso
-    guardar({ accion: 'progreso', slug, id: serie.id, title: serie.title, ep, t: v.desde, d: guardado && guardado.ep === ep ? guardado.d : 0 });
+    if (!v.vistoAntes || v.desde) guardar({ accion: 'progreso', slug, id: serie.id, title: serie.title, ep, t: v.desde, d: guardado ? guardado.d : 0 });
   } catch (e) {
     if (viendo !== v) return;
     $('#cargando').textContent = e.message;
@@ -693,6 +699,10 @@ async function ver(slug, n) {
 
 function cargarServidor(srv) {
   const v = viendo;
+  // Otro servidor o audio: seguir en el mismo segundo
+  const p = Progreso.posicion(v);
+  if (p) guardarProgreso();
+  Progreso.preparar(v, p ? p.t : v.desde);
   v.servidor = srv.server;
   v.arranco = false;
   const rep = $('#reproductor');
@@ -823,6 +833,11 @@ function abrirMenu() {
   if (!enSuSerie) ops.push(['m-serie', d.enVideo ? 'Ir a los episodios' : 'Ir a la serie']);
   ops.push(estado.lista[d.slug] ? ['m-lista', 'Quitar de mi lista'] : ['m-lista', '+ Agregar a mi lista']);
   if (estado.viendo[d.slug]) ops.push(['m-sv', 'Quitar de «Seguir viendo»']);
+  const ep = d.ep != null && d.ep !== '' ? +d.ep : null;
+  if (ep !== null) {
+    ops.push((estado.vistos[d.slug] || []).includes(ep) ? ['m-novisto', `Marcar ep ${ep} como no visto`] : ['m-visto', `✓ Marcar ep ${ep} como visto`]);
+    if (!d.enVideo) ops.push(['m-hasta', `✓ Marcar vistos hasta el ep ${ep}`]);
+  } else ops.push(estado.completas[d.slug] ? ['m-notodos', 'Marcar la serie como no vista'] : ['m-todos', '✓ Marcar toda la serie como vista']);
   ops.push(['m-cerrar', 'Cancelar']);
   $('#m-titulo').textContent = d.title || d.slug;
   $('#m-sub').textContent = d.ep != null && d.ep !== '' ? `Episodio ${d.ep}` : '';
@@ -862,6 +877,18 @@ function hacerMenu(acc) {
   if (acc === 'm-cerrar') { cerrarMenu(); return {}; }
   cerrarMenu(false);
   if (acc === 'm-serie') { if (viendo) irDeVideoASerie(); else irA(`#/serie/${encodeURIComponent(d.slug)}`); return {}; }
+  if (['m-visto', 'm-novisto', 'm-hasta', 'm-todos', 'm-notodos'].includes(acc)) {
+    const on = !acc.startsWith('m-no'), ep = +d.ep;
+    if (viendo) viendo.aMano = true; // en este video ya no se marca ni desmarca solo
+    apiC('serie', { slug: d.slug }).then((s) => {
+      const eps = acc.endsWith('todos') ? s.episodes : acc === 'm-hasta' ? s.episodes.filter((n) => n <= ep) : [ep];
+      return marcarVistos(s, eps, on);
+    }).then(() => {
+      toast(acc === 'm-hasta' ? `Vistos hasta el episodio ${ep}` : acc.endsWith('todos') ? (on ? 'Serie vista' : 'Serie no vista') : `Episodio ${ep} ${on ? 'visto' : 'no visto'}`);
+      refrescar(false);
+    }, (e) => toast(e.message));
+    return {};
+  }
   if (acc === 'm-lista') {
     const on = !estado.lista[d.slug];
     guardar({ accion: 'lista', slug: d.slug, id: d.id, title: d.title, on: on ? 1 : 0 }).then(() => {
@@ -886,9 +913,9 @@ function hacerMenu(acc) {
 function salirDelVideo(cambiando = false) {
   if (!viendo) return;
   const v = viendo;
-  guardarProgreso(true);
+  guardarProgreso();
   viendo = null;
-  clearTimeout(ocultarT); clearTimeout(siguienteT); clearTimeout(guardarT);
+  clearTimeout(ocultarT); clearTimeout(siguienteT); clearTimeout(guardarT); guardarT = 0;
   $('#aviso').classList.remove('abierto');
   $('#controles').classList.remove('abierto');
   $('#reproductor').querySelectorAll('iframe').forEach((f) => f.remove());
@@ -899,29 +926,31 @@ function salirDelVideo(cambiando = false) {
   cache.delete('serie?' + new URLSearchParams({ slug: v.slug })); // que se vean los vistos nuevos
 }
 
-// El reproductor (dentro del iframe) avisa por la extensión cómo va: {t, d, paused, ended}
+// El reproductor (dentro del iframe) avisa por la extensión cómo va: {t, d, paused, quieto, ya, ended}
 function progresoVideo(p) {
   const v = viendo;
   if (!v || !v.serie) return;
-  if (p.d > 0 && p.t > 0 && !p.paused) {
-    if (!v.arranco) { v.arranco = true; $('#cargando').style.display = 'none'; }
-    if (!v.reanudado) {
-      v.reanudado = true;
-      if (v.desde && p.t < v.desde - 5) { aExt({ seekTo: v.desde }); toast('Continúa en ' + mmss(v.desde)); }
-    }
-  }
-  if (p.d > 0) v.ultimo = { t: p.t, d: p.d };
-  if (!v.visto && terminado(p.t, p.d)) {
-    v.visto = true;
-    guardar({ accion: 'visto', slug: v.slug, ep: v.ep });
-  }
-  if (!guardarT) guardarT = setTimeout(() => { guardarT = 0; guardarProgreso(); }, 15000);
+  if (p.d > 0 && p.t > 0 && !p.paused && !v.arranco) { v.arranco = true; $('#cargando').style.display = 'none'; }
+  if (!Progreso.recibir(v, p, (t, primera) => { aExt({ seekTo: t }); if (primera) toast('Continúa en ' + mmss(t)); })) return;
+  marcarSiTermino(v, p);
+  if (p.ya) { clearTimeout(guardarT); guardarT = 0; } // pausó o saltó: guardarlo enseguida
+  if (!guardarT) guardarT = setTimeout(() => { guardarT = 0; guardarProgreso(); }, p.ya ? 300 : 5000);
   if (p.ended) terminoEpisodio();
 }
+// Cuando solo queda el ending, visto (sin avisar nada). Si fue por adelantar de más y se vuelve atrás,
+// se desmarca
+function marcarSiTermino(v, { t, d }) {
+  if (v.aMano) return;
+  if (!v.fin && terminado(t, d)) { v.fin = true; marcarVistos(v.serie, [v.ep], true); }
+  else if (v.fin && !terminado(t + 15, d)) { v.fin = false; if (!v.vistoAntes) marcarVistos(v.serie, [v.ep], false); }
+}
 function guardarProgreso() {
-  const v = viendo;
-  if (!v || !v.serie || !v.ultimo) return;
-  guardar({ accion: 'progreso', slug: v.slug, id: v.serie.id, title: v.serie.title, ep: v.ep, t: Math.round(v.ultimo.t), d: Math.round(v.ultimo.d) });
+  const v = viendo, p = v && v.serie && Progreso.posicion(v);
+  if (!p) return;
+  marcarSiTermino(v, p);
+  if (terminado(p.t, p.d) || (v.vistoAntes && p.t < 60)) return; // visto, o solo se espió uno ya visto
+  if (v.aMano && (estado.vistos[v.slug] || []).includes(v.ep)) return;
+  guardar({ accion: 'progreso', slug: v.slug, id: v.serie.id, title: v.serie.title, ep: v.ep, ...p });
 }
 
 // Al terminar un episodio: aviso con cuenta regresiva y el siguiente solo

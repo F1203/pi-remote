@@ -14,8 +14,8 @@ const hmin = (t) => { const m = Math.round(t / 60); return m >= 60 ? `${Math.flo
 const partir = (t) => { const m = String(t || '').match(/^(.*?)\s*\((\d{4})\)\s*$/); return m ? [m[1], m[2]] : [t || '', '']; };
 const grande = (img) => String(img || '').replace(/-\d+x\d+(\.\w+)$/, '$1');
 
-async function api(ruta, q = {}) {
-  const r = await fetch('api/' + ruta + '?' + new URLSearchParams(q));
+async function api(ruta, q = {}, opciones) {
+  const r = await fetch('api/' + ruta + '?' + new URLSearchParams(q), opciones);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
   return j;
@@ -27,10 +27,9 @@ async function apiC(ruta, q = {}) {
   return cache.get(k);
 }
 
-let estado = { favoritos: {}, viendo: {}, servidor: '' };
-async function guardar(q) {
-  try { const r = await api('guardar', q); if (r.estado) estado = r.estado; } catch (e) { console.warn(e); }
-}
+let estado = { favoritos: {}, viendo: {}, vistas: {}, servidor: '' };
+const { guardar, listo, alCerrar } = Progreso.cola(api, (e) => { estado = e; });
+alCerrar(() => guardarProgreso());
 
 const GENEROS = {
   accion: ['Acción', '#e5383b', '#7a1012'], animacion: ['Animación', '#f9a826', '#b3541e'],
@@ -310,6 +309,8 @@ async function render() {
   const pant = $('#pantalla');
   pant.innerHTML = '<div class="estado">Cargando…</div>';
   enfocar(null);
+  await listo(); // lo recién visto, ya guardado
+  if (paginaActual !== h) return;
   try {
     const pagina = { inicio: pInicio, peli: pPelicula, buscar: pBuscar, favoritos: pFavoritos, generos: pGeneros, genero: pGenero }[r.nombre] || pInicio;
     await pagina(pant, r);
@@ -335,6 +336,7 @@ function tPeli(p, { k, sub, progreso, ir } = {}) {
   const s = sub ?? [anio, (p.generos || [])[0]].filter(Boolean).join(' · ');
   return `<div class="tarjeta" data-f data-k="${esc(k || 'p:' + p.slug)}" data-ir="${esc(ir || '#/peli/' + encodeURIComponent(p.slug))}" ${datosPeli(p)}>
     <div class="img"><img loading="lazy" src="${esc(p.img)}" alt="">
+    ${p.slug in estado.vistas ? '<span class="insignia visto">✓</span>' : ''}
     ${progreso ? `<div class="progreso"><i style="width:${Math.round(progreso * 100)}%"></i></div>` : ''}</div>
     <div class="titulo ${s ? 'con-sub' : ''}">${esc(titulo)}</div>${s ? `<span class="sub">${esc(s)}</span>` : ''}</div>`;
 }
@@ -343,8 +345,8 @@ function fila(id, titulo, html, extra = '') {
 }
 const grilla = (id, html) => `<div class="grilla" data-fila="${id}" data-grilla id="${id}">${html}</div>`;
 
-// Vista (ya no va en «seguir viendo»): faltan los créditos, unos minutos o el último 7 %
-function terminado(t, d) { return d > 60 && d - t < Math.min(480, d * 0.07); }
+const terminado = Progreso.terminado; // vista: solo faltan los créditos
+const marcarVista = (p, on) => guardar({ accion: 'vista', slug: p.slug, title: p.title || '', img: p.img || '', url: p.url || '', on: on ? 1 : 0 });
 
 function seguirViendo() {
   return Object.entries(estado.viendo)
@@ -371,7 +373,7 @@ async function pInicio(pant) {
   const [d, dest] = await Promise.all([apiC('inicio'), apiC('destacadas').catch(() => ({ pelis: [] }))]);
   const destacadas = dest.pelis || [];
   // Portada: una destacada que no se esté viendo (cambia cada vez que se abre la app)
-  const opciones = (destacadas.length ? destacadas : d.pelis).filter((p) => !(p.slug in estado.viendo));
+  const opciones = (destacadas.length ? destacadas : d.pelis).filter((p) => !(p.slug in estado.viendo || p.slug in estado.vistas));
   const h = opciones.length ? opciones[portadaN % opciones.length] : null;
   let html = '';
   if (h) {
@@ -407,7 +409,8 @@ async function pPelicula(pant, r) {
   const p = { slug, title: d.title, img: d.img };
   const [titulo, anio] = partir(d.title);
   const v = estado.viendo[slug];
-  const seguir = v && v.t > 20 && !terminado(v.t, v.d);
+  const vista = slug in estado.vistas;
+  const seguir = v && v.t > 5 && !terminado(v.t, v.d);
   const g = Object.keys(GENEROS).find((k) => d.generos.some((x) => nombreGenero(k).toLowerCase() === x.toLowerCase()));
   const creditos = [d.director ? `Dirección: <b>${esc(d.director)}</b>` : '', d.elenco && d.elenco.length ? `Con: <b>${esc(d.elenco.join(', '))}</b>` : '']
     .filter(Boolean).join('<br>');
@@ -425,6 +428,7 @@ async function pPelicula(pant, r) {
              ${seguir ? `<button class="boton" data-f data-k="a:cero" data-accion="desde-cero" data-slug="${esc(slug)}">↺ Desde el principio</button>` : ''}`
           : '<span class="boton" style="opacity:.6">Sin servidores para ver</span>'}
         ${bFav(p, 'a:fav')}
+        <button class="boton ${vista ? 'marcado' : ''}" data-f data-k="a:vista" data-accion="vista" ${datosPeli(p)}>${vista ? '✓ Vista' : 'Marcar vista'}</button>
         ${d.trailer ? `<button class="boton" data-f data-k="a:trailer" data-accion="trailer" data-v="${esc(d.trailer)}">Trailer</button>` : ''}
         ${v ? `<button class="boton" data-f data-k="a:quitar" data-accion="quitar" data-slug="${esc(slug)}">Quitar de «Seguir viendo»</button>` : ''}
       </div></div></section><div id="parecidas"></div>`;
@@ -546,6 +550,16 @@ function hacer(acc, el) {
     return {};
   }
   if (acc === 'quitar') { guardar({ accion: 'quitar', slug: el.dataset.slug }).then(() => { toast('Quitada de «Seguir viendo»'); paginaActual = ''; render(); }); return {}; }
+  if (acc === 'vista') {
+    const on = !(el.dataset.slug in estado.vistas);
+    marcarVista(el.dataset, on).then(() => {
+      toast(on ? 'Marcada como vista' : 'Marcada como no vista');
+      memo.set(location.hash, { k: 'a:vista', fila: 'acciones', y: scrollY });
+      paginaActual = '';
+      render();
+    });
+    return {};
+  }
   if (acc === 'desde-cero') {
     const v = estado.viendo[el.dataset.slug];
     if (v) v.t = 0;
@@ -594,18 +608,20 @@ function ponerIframe(url, sandbox) {
 async function verPelicula(slug) {
   if (viendo && viendo.slug === slug) return;
   salirDelVideo(true);
-  const v = viendo = { slug, inicio: Date.now(), reanudado: false, ultimo: null };
+  const v = viendo = { slug, inicio: Date.now(), ultimo: null };
   abrirReproductor();
   try {
     const d = await apiC('pelicula', { slug });
+    await listo();
     if (viendo !== v) return;
     v.title = d.title; v.img = d.img; v.servidores = d.servidores;
     if (!d.servidores.length) throw new Error('Esta película no tiene servidores para ver.');
     const guardado = estado.viendo[slug];
-    v.desde = guardado && guardado.t > 20 && !terminado(guardado.t, guardado.d) ? guardado.t : 0;
+    v.vistaAntes = slug in estado.vistas;
+    v.desde = guardado && guardado.t > 5 && !terminado(guardado.t, guardado.d) ? guardado.t : 0;
     cargarServidor(elegirServidor(d.servidores, estado.servidor));
     // Que figure en «seguir viendo» aunque no llegue el progreso
-    guardar({ accion: 'progreso', slug, title: d.title, img: d.img, t: v.desde, d: guardado ? guardado.d : 0, servidor: '' });
+    if (!v.vistaAntes || v.desde) guardar({ accion: 'progreso', slug, title: d.title, img: d.img, t: v.desde, d: guardado ? guardado.d : 0, servidor: '' });
   } catch (e) {
     if (viendo !== v) return;
     $('#cargando').textContent = e.message;
@@ -626,6 +642,10 @@ function verTrailer(id) {
 const SIN_AUTOPLAY = ['Doodstream'];
 function cargarServidor(srv) {
   const v = viendo;
+  // Otro servidor o audio: seguir en el mismo segundo
+  const p = Progreso.posicion(v);
+  if (p) guardarProgreso();
+  Progreso.preparar(v, p ? p.t : v.desde);
   v.servidor = srv.server;
   v.arranco = false;
   $('#cargando').textContent = 'Cargando ' + srv.server + '…';
@@ -731,24 +751,30 @@ function salirDelVideo(cambiando = false) {
   if (v.volverA && v.volverA.isConnected) enfocar(v.volverA, { suave: false });
 }
 
-// El reproductor (dentro del iframe) avisa por la extensión cómo va: {t, d, paused, ended}
+// El reproductor (dentro del iframe) avisa por la extensión cómo va: {t, d, paused, quieto, ya, ended}
 function progresoVideo(p) {
   const v = viendo;
   if (!v || v.trailer) return;
-  if (p.d > 0 && p.t > 0 && !p.paused) {
-    if (!v.arranco) { v.arranco = true; $('#cargando').style.display = 'none'; }
-    if (!v.reanudado) {
-      v.reanudado = true;
-      if (v.desde && p.t < v.desde - 5) { aExt({ seekTo: v.desde }); toast('Continúa en ' + mmss(v.desde)); }
-    }
-  }
-  if (p.d > 0) v.ultimo = { t: p.t, d: p.d };
-  if (!guardarT) guardarT = setTimeout(() => { guardarT = 0; guardarProgreso(); }, 15000);
+  if (p.d > 0 && p.t > 0 && !p.paused && !v.arranco) { v.arranco = true; $('#cargando').style.display = 'none'; }
+  if (!Progreso.recibir(v, p, (t, primera) => { aExt({ seekTo: t }); if (primera) toast('Continúa en ' + mmss(t)); })) return;
+  marcarSiTermino(v, p);
+  if (p.ya) { clearTimeout(guardarT); guardarT = 0; } // pausó o saltó: guardarlo enseguida
+  if (!guardarT) guardarT = setTimeout(() => { guardarT = 0; guardarProgreso(); }, p.ya ? 300 : 5000);
+}
+// Cuando solo quedan los créditos, vista (sin avisar nada). Si fue por adelantar de más y se vuelve
+// atrás, se desmarca
+function marcarSiTermino(v, { t, d }) {
+  if (v.aMano) return;
+  if (!v.fin && terminado(t, d)) { v.fin = true; marcarVista(v, true); }
+  else if (v.fin && !terminado(t + 15, d)) { v.fin = false; if (!v.vistaAntes) marcarVista(v, false); }
 }
 function guardarProgreso() {
-  const v = viendo;
-  if (!v || v.trailer || !v.ultimo) return;
-  guardar({ accion: 'progreso', slug: v.slug, title: v.title || '', img: v.img || '', t: Math.round(v.ultimo.t), d: Math.round(v.ultimo.d), servidor: v.servidor || '' });
+  const v = viendo, p = v && !v.trailer && Progreso.posicion(v);
+  if (!p) return;
+  marcarSiTermino(v, p);
+  if (terminado(p.t, p.d) || (v.vistaAntes && p.t < 60)) return; // vista, o solo se espió una ya vista
+  if (v.aMano && v.slug in estado.vistas) return;
+  guardar({ accion: 'progreso', slug: v.slug, title: v.title || '', img: v.img || '', ...p, servidor: v.servidor || '' });
 }
 
 // ---------- Menú de opciones («clic derecho»: mantener OK en el celular) ----------
@@ -769,6 +795,7 @@ function abrirMenu() {
   if (!enSuPagina) ops.push(['m-info', 'ℹ Información']);
   ops.push(d.slug in estado.favoritos ? ['m-fav', 'Quitar de favoritos'] : ['m-fav', '+ Agregar a favoritos']);
   if (estado.viendo[d.slug]) ops.push(['m-sv', 'Quitar de «Seguir viendo»']);
+  ops.push(d.slug in estado.vistas ? ['m-novista', 'Marcar como no vista'] : ['m-vista', '✓ Marcar como vista']);
   ops.push(['m-cerrar', 'Cancelar']);
   $('#m-titulo').textContent = partir(d.title || d.slug)[0];
   $('#m-sub').textContent = partir(d.title)[1];
@@ -814,6 +841,15 @@ function hacerMenu(acc) {
     guardar({ accion: 'favorito', slug: d.slug, on: on ? '1' : '0', title: d.title, img: d.img, url: d.url || '' }).then(() => {
       toast(on ? 'Agregada a favoritos' : 'Quitada de favoritos');
       refrescar(!on && fl === 'favs');
+    });
+    return {};
+  }
+  if (acc === 'm-vista' || acc === 'm-novista') {
+    const on = acc === 'm-vista';
+    if (viendo) viendo.aMano = true; // en este video ya no se marca ni desmarca sola
+    marcarVista(d, on).then(() => {
+      toast(on ? 'Marcada como vista' : 'Marcada como no vista');
+      refrescar(on && fl === 'seguir');
     });
     return {};
   }

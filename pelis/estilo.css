@@ -17,6 +17,9 @@
 /* La calificación va arriba: abajo, muchas portadas traen la franja «4K Ultra HD» */
 .tarjeta .insignia.nota { top: 0.5rem; bottom: auto; }
 
+/* El ✓ de vista, a la izquierda (la nota está a la derecha) */
+.tarjeta .insignia.visto { left: 0.5rem; right: auto; }
+
 /* Detalle de una película */
 .detalle { overflow: hidden; padding-bottom: 1rem; }
 .detalle .info { flex: 1; min-width: 0; max-width: 56rem; }
