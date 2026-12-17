@@ -30,6 +30,15 @@ Corre como servicio de usuario: `systemctl --user restart pi-remote`.
   los dos dedos; libinput lo convierte en un gesto de pellizco que Brave (en Wayland) entiende.
 - 3 dedos hacia la derecha / izquierda: atrás / adelante · toque con 3: clic medio.
 
+## Volumen
+
+La perilla de volumen (fila de abajo) abre una rueda grande: girar en sentido horario sube y al revés
+baja (una vuelta = 80 %). También se puede deslizar sin soltar la perilla: arriba o derecha sube. Vibra
+cortito cada 2 % y más fuerte en 0 % y 100 % (en iPhone no vibra: Safari no lo permite). Se cierra sola
+a los 2,5 s o tocando afuera. Mensaje: `{t: "vol", v: 45}`; el servidor contesta `{t: "volst", v, muted}`.
+
+## Ajustes
+
 En ⚙ se ajusta **Doble toque**: el tiempo máximo entre dos toques para que cuenten como doble clic
 (o para empezar a arrastrar). El servidor separa los clics sueltos al menos 550 ms para que Brave
 no los junte por su cuenta, aunque el Bluetooth los entregue amontonados.

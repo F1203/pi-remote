@@ -211,6 +211,15 @@ async def run(*args):
         await proc.wait()
 
 
+async def send_volume(client):
+    """Le cuenta al celular el volumen actual (para la rueda). wpctl dice «Volume: 0.70 [MUTED]»."""
+    proc = await asyncio.create_subprocess_exec(
+        "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", stdout=asyncio.subprocess.PIPE)
+    out = (await proc.communicate())[0].decode().split()
+    if len(out) >= 2:
+        await client.send(json.dumps({"t": "volst", "v": round(float(out[1]) * 100), "muted": "[MUTED]" in out}))
+
+
 def press_key(key, mods=()):
     # Teclado virtual real: más confiable que wtype para atajos (no cambia el keymap)
     code = KEYS[key]
@@ -569,8 +578,15 @@ async def dispatch(m, client):
     elif t == "txt":
         await wtype_text(str(m.get("s", "")), int(m.get("bs", 0)))
     elif t == "vol":
-        step = "5%+" if m.get("d", 1) > 0 else "5%-"
-        await run("wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", step)
+        # v = volumen en % (rueda), d = un paso de 5 % (páginas viejas); sin nada, solo informa cuánto hay
+        level = None
+        if "v" in m:
+            level = f"{min(100, max(0, int(m['v'])))}%"
+        elif "d" in m:
+            level = "5%+" if m["d"] > 0 else "5%-"
+        if level:
+            await run("wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", level)
+        await send_volume(client)
     elif t == "seek":
         ok = await seek(float(m.get("s", 85)))
         await client.send(json.dumps({"t": "seekres", "ok": ok, "w": bool(m.get("w"))}))
@@ -582,6 +598,7 @@ async def dispatch(m, client):
             await client.send(json.dumps({"t": "navres", "a": a, "editable": editable}))
     elif t == "mute":
         await run("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle")
+        await send_volume(client)
 
 
 STATIC = {
