@@ -15,6 +15,8 @@ import urllib.request
 from html import unescape
 from pathlib import Path
 
+import notas
+
 UA = "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 ESTADO = Path(__file__).resolve().parent / "pelis.json"  # no va al repo (.gitignore)
 
@@ -24,13 +26,15 @@ _lock = threading.Lock()
 
 # ---------- HTTP ----------
 def _get(url, dura=600):
-    """Descarga una página con caché."""
+    """Descarga una página con caché (dura=0: no guardarla)."""
     ahora = time.time()
     if url in _cache and _cache[url][0] > ahora:
         return _cache[url][1]
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "es-419,es;q=0.9"})
     with urllib.request.urlopen(req, timeout=20) as r:
         html = r.read().decode("utf-8", "replace")
+    if not dura:
+        return html
     _cache[url] = (ahora + dura, html)
     if len(_cache) > 200:
         for k in sorted(_cache, key=lambda k: _cache[k][0])[:60]:
@@ -120,6 +124,18 @@ def cc_buscar(q, pagina=1):
     return {"pelis": _cc_tarjetas(html), "pagina": pagina}
 
 
+def _cc_nota(html):
+    """La nota de IMDb («7.3/10») de la ficha, o ""."""
+    # Cortar antes de las relacionadas, que traen las suyas, y no confundir con las rutas (/2015/10/)
+    ficha = html.split("related-thumb", 1)[0]
+    m = re.search(r"(?<![\d/.,])(10|\d(?:[.,]\d)?)/10(?![\d/])", ficha)
+    return m.group(1).replace(",", ".") if m else ""
+
+
+def cc_nota(slug):
+    return _cc_nota(_get(f"{CC_HOST}/pelicula/{slug}/", dura=0))
+
+
 def cc_pelicula(slug):
     """Detalles y servidores de una película de Cinecalidad."""
     url = f"{CC_HOST}/pelicula/{slug}/"
@@ -130,10 +146,7 @@ def cc_pelicula(slug):
     if m:
         titulo = m.group(1).strip()
 
-    rating = ""
-    m = re.search(r"([\d.]+)/10", html)
-    if m:
-        rating = m.group(1)
+    rating = _cc_nota(html)
 
     sinopsis = ""
     m = re.search(r"text-align:justify[^>]*>(.+?)</td>", html, re.DOTALL)
@@ -303,6 +316,8 @@ def api(ruta, query):
             return 200, cc_genero(q["g"], int(q.get("pagina", 1)))
         if ruta == "pelicula":
             return 200, cc_pelicula(q["slug"])
+        if ruta == "notas":
+            return 200, notas.notas("pelis", q.get("slugs", "").split(","), cc_nota)
         if ruta == "destacadas":
             return 200, cc_destacadas()
         if ruta == "generos":

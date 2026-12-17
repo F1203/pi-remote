@@ -129,6 +129,8 @@ html[data-zoom="2"] #barra .reloj, html[data-zoom="3"] #barra .reloj { margin-le
   position: absolute; left: 0.5rem; top: 0.5rem; background: #000c; padding: 0.15rem 0.55rem;
   border-radius: 0.4rem; font-size: calc(0.85rem * var(--z)); font-weight: 700;
 }
+/* La calificación, abajo a la derecha (arriba van el episodio y el ✓), sin tapar el progreso */
+.insignia.nota { left: auto; top: auto; right: 0.5rem; bottom: calc(0.5rem * var(--z)); color: #ffd166; }
 .insignia.visto { left: auto; right: 0.5rem; background: var(--ok); color: #04140c; }
 .progreso { position: absolute; left: 0; right: 0; bottom: 0; height: calc(0.3rem * var(--z)); background: #ffffff40; }
 .progreso i { display: block; height: 100%; background: var(--acento); }

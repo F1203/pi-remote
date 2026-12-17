@@ -112,6 +112,9 @@ los accesos rápidos cambian a **Mi lista**, **Horario** y **Catálogo**.
   último episodio publicado según el horario); «Ep N · nuevo» si ese episodio no se vio. Aparte, al
   final: «Próximamente» y «Ya no se emiten».
   **Buscar:** escribe con el teclado del celular. **Audio:** SUB o DUB, se recuerda.
+- **Calificación:** cada tarjeta muestra su nota (★): abajo a la derecha en anime, arriba a la derecha en
+  pelis (ahí es la de IMDb). Los listados no la traen: `notas.py` la busca en la página de cada título cuando la tarjeta
+  aparece en pantalla y la guarda una semana en `notas.json`. Sin nota en el sitio, no se muestra nada.
 - **Opciones («clic derecho»):** mantener apretado OK en el celular (o clic derecho del trackpad,
   o la tecla Menú / M) abre un menú sobre la tarjeta elegida: ir a la serie, agregar a / quitar de
   mi lista y quitar de «Seguir viendo». Viendo un episodio, el menú es de esa serie.

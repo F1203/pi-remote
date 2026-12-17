@@ -12,6 +12,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import notas
+
 SITIO = "https://animeav1.com"
 UA = "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 ESTADO = Path(__file__).resolve().parent / "anime.json"  # no va al repo (.gitignore)
@@ -52,7 +54,9 @@ def _unflatten(a):
 
 
 def _datos(ruta, query=None, dura=600):
-    """Datos de una página de animeav1 (el último nodo con datos de su __data.json)."""
+    """Datos de una página de animeav1 (el último nodo con datos de su __data.json).
+
+    dura=0: no guardarlos en la caché."""
     url = f"{SITIO}{ruta.rstrip('/')}/__data.json"
     if query:
         url += "?" + urllib.parse.urlencode(query)
@@ -66,6 +70,8 @@ def _datos(ruta, query=None, dura=600):
     if not nodos:
         raise ValueError("respuesta sin datos")
     datos = _unflatten(nodos[-1]["data"])
+    if not dura:
+        return datos
     _cache[url] = (ahora + dura, datos)
     if len(_cache) > 300:  # que no crezca sin fin
         for k in sorted(_cache, key=lambda k: _cache[k][0])[:100]:
@@ -107,6 +113,10 @@ def serie(slug):
                       for r in m.get("relations") or [] if (r.get("destination") or r).get("slug")],
     })
     return s
+
+
+def nota(slug):
+    return _datos(f"/media/{slug}", dura=0)["media"].get("score")
 
 
 def episodio(slug, n):
@@ -246,6 +256,8 @@ def api(ruta, query):
             return 200, inicio()
         if ruta == "serie":
             return 200, serie(q["slug"])
+        if ruta == "notas":
+            return 200, notas.notas("anime", q.get("slugs", "").split(","), nota)
         if ruta == "episodio":
             return 200, episodio(q["slug"], q["n"])
         if ruta == "catalogo":
