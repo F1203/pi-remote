@@ -112,6 +112,12 @@ los accesos rápidos cambian a **Mi lista**, **Horario** y **Catálogo**.
   último episodio publicado según el horario); «Ep N · nuevo» si ese episodio no se vio. Aparte, al
   final: «Próximamente» y «Ya no se emiten».
   **Buscar:** escribe con el teclado del celular. **Audio:** SUB o DUB, se recuerda.
+- **Mis listas** (en anime y en pelis, cada uno con las suyas): vienen «Viendo» y «Pendientes», y se
+  crean otras. Mantener OK sobre un título → «☰ Listas…» lo pone o lo saca (también desde su página).
+  En «Mis listas» de la barra están todas; al entrar a una se cambia el nombre, se sube o se borra. Las
+  que tienen algo salen en el inicio. Al minuto de empezar a ver, el título pasa solo a «Viendo» (y sale
+  de «Pendientes»); al terminar la película o la serie entera, sale de las dos. Código: `listas.py` y
+  `anime/listas.js`.
 - **Calificación:** cada tarjeta muestra su nota (★): abajo a la derecha en anime, arriba a la derecha en
   pelis (ahí es la de IMDb). Los listados no la traen: `notas.py` la busca en la página de cada título cuando la tarjeta
   aparece en pantalla y la guarda una semana en `notas.json`. Sin nota en el sitio, no se muestra nada.

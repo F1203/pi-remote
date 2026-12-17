@@ -27,7 +27,7 @@ async function apiC(ruta, q = {}) {
   return cache.get(k);
 }
 
-let estado = { favoritos: {}, viendo: {}, vistas: {}, servidor: '' };
+let estado = { favoritos: {}, viendo: {}, vistas: {}, listas: [], servidor: '' };
 const { guardar, listo, alCerrar } = Progreso.cola(api, (e) => { estado = e; });
 alCerrar(() => guardarProgreso());
 
@@ -97,6 +97,7 @@ function enfocar(el, { suave = true } = {}) {
   if (!foco) return;
   foco.classList.add('foco');
   const fila = filaDe(foco);
+  if (el.closest('#m-opciones')) { el.scrollIntoView({ block: 'nearest' }); return; } // muchas listas: se corre el menú
   // Fila horizontal: correrla para que la tarjeta quede a la vista
   const cont = foco.closest('.fila-items, .chips');
   if (cont) {
@@ -195,9 +196,10 @@ function accion(a) {
     return { media: 'seek', s: a === 'rw5' ? -5 : 5 };
   }
   if (menuAbierto()) {
-    if (a === 'menu' || a === 'back') { cerrarMenu(); return {}; }
-    if (a === 'ok') return activar(foco);
-    if (['up', 'down', 'left', 'right'].includes(a)) { mover(a); return {}; }
+    if (a === 'menu' || a === 'back') { Listas.cerrar(); return {}; }
+    if (a === 'ok') return enInput ? Listas.hacer('l-guardar') : activar(foco);
+    if (enInput && (a === 'left' || a === 'right')) return {}; // dentro del texto
+    if (['up', 'down', 'left', 'right'].includes(a)) { if (enInput) document.activeElement.blur(); mover(a); return {}; }
     cerrarMenu(); // otra cosa (Inicio, Buscar…): cerrar el menú y seguir
   }
   if (a === 'menu') return abrirMenu();
@@ -304,7 +306,7 @@ async function render() {
   cerrarMenu();
   if (r.nombre === 'ver') { await verPelicula(r.p[1]); return; }
   salirDelVideo();
-  const seccion = r.nombre === 'genero' ? 'generos' : r.nombre;
+  const seccion = { genero: 'generos', listas: 'favoritos' }[r.nombre] || r.nombre;
   document.querySelectorAll('#barra .menu').forEach((b) => b.classList.toggle('activo', b.dataset.ir === '#/' + (seccion === 'inicio' ? '' : seccion)));
   const pant = $('#pantalla');
   pant.innerHTML = '<div class="estado">Cargando…</div>';
@@ -312,7 +314,7 @@ async function render() {
   await listo(); // lo recién visto, ya guardado
   if (paginaActual !== h) return;
   try {
-    const pagina = { inicio: pInicio, peli: pPelicula, buscar: pBuscar, favoritos: pFavoritos, generos: pGeneros, genero: pGenero }[r.nombre] || pInicio;
+    const pagina = { inicio: pInicio, peli: pPelicula, buscar: pBuscar, favoritos: pFavoritos, generos: pGeneros, genero: pGenero, listas: Listas.pagina }[r.nombre] || pInicio;
     await pagina(pant, r);
   } catch (e) {
     if (paginaActual !== h) return;
@@ -368,6 +370,8 @@ const bFav = (p, k) => {
   return `<button class="boton ${on ? 'marcado' : ''}" data-f data-k="${k}" data-accion="fav" ${datosPeli(p)}>${on ? '✓ En favoritos' : '+ Favoritos'}</button>`;
 };
 
+Listas.configurar({ base: '#/favoritos', tarjeta: (p) => tPeli(p) });
+
 // ---------- Páginas ----------
 async function pInicio(pant) {
   const [d, dest] = await Promise.all([apiC('inicio'), apiC('destacadas').catch(() => ({ pelis: [] }))]);
@@ -392,6 +396,7 @@ async function pInicio(pant) {
   html += fila('estrenos', 'Recién agregadas', d.pelis.map((p) => tPeli(p)).join(''));
   html += fila('destacadas', 'Destacadas', destacadas.map((p) => tPeli(p)).join(''));
   html += fila('favs', 'Mis favoritos', favoritos().slice(0, 20).map((p) => tPeli(p)).join(''));
+  html += Listas.filas();
   html += '<div id="mas-filas"></div>';
   pant.innerHTML = html;
   // Más filas, por género, sin esperar (si fallan, no se muestran)
@@ -428,6 +433,7 @@ async function pPelicula(pant, r) {
              ${seguir ? `<button class="boton" data-f data-k="a:cero" data-accion="desde-cero" data-slug="${esc(slug)}">↺ Desde el principio</button>` : ''}`
           : '<span class="boton" style="opacity:.6">Sin servidores para ver</span>'}
         ${bFav(p, 'a:fav')}
+        ${Listas.boton(slug)}
         <button class="boton ${vista ? 'marcado' : ''}" data-f data-k="a:vista" data-accion="vista" ${datosPeli(p)}>${vista ? '✓ Vista' : 'Marcar vista'}</button>
         ${d.trailer ? `<button class="boton" data-f data-k="a:trailer" data-accion="trailer" data-v="${esc(d.trailer)}">Trailer</button>` : ''}
         ${v ? `<button class="boton" data-f data-k="a:quitar" data-accion="quitar" data-slug="${esc(slug)}">Quitar de «Seguir viendo»</button>` : ''}
@@ -473,10 +479,10 @@ async function buscarYa() {
 async function pFavoritos(pant) {
   const f = favoritos();
   const sv = seguirViendo();
-  pant.innerHTML = `<h1 class="titulo-pagina">Mis favoritos${f.length ? `<small>${f.length} película${f.length === 1 ? '' : 's'}</small>` : ''}</h1>`
+  pant.innerHTML = Listas.botones() + `<h1 class="titulo-pagina">Mis favoritos${f.length ? `<small>${f.length} película${f.length === 1 ? '' : 's'}</small>` : ''}</h1>`
     + (f.length ? grilla('favs', f.map((p) => tPeli(p)).join(''))
       : '<div class="estado">Todavía no hay favoritos.<br>En una película: «+ Favoritos», o mantené OK sobre ella.</div>')
-    + (sv.length ? fila('seguir', 'Seguir viendo', sv.map(tSeguir).join('')) : '');
+    + Listas.filas({ vacias: true }) + (sv.length ? fila('seguir', 'Seguir viendo', sv.map(tSeguir).join('')) : '');
 }
 
 async function pGeneros(pant) {
@@ -536,6 +542,7 @@ try { ponerZoom(+localStorage.getItem('pitv-zoom') || 1); } catch (e) { ponerZoo
 function hacer(acc, el) {
   if (acc === 'zoom') { ponerZoom(zoom % 3 + 1); if (foco) enfocar(foco, { suave: false }); toast('Zoom ' + zoom + ' de 3'); return {}; }
   if (acc.startsWith('m-')) return hacerMenu(acc);
+  if (acc.startsWith('l-')) return Listas.hacer(acc, el);
   if (acc === 'reintentar') { cache.clear(); paginaActual = ''; render(); return {}; }
   if (acc === 'anime') { location.href = '../anime/'; return {}; }
   if (acc === 'youtube') { location.href = '../youtube/'; return {}; }
@@ -794,6 +801,7 @@ function abrirMenu() {
   if (!d.enVideo) ops.push(['m-ver', '▶ Ver película']);
   if (!enSuPagina) ops.push(['m-info', 'ℹ Información']);
   ops.push(d.slug in estado.favoritos ? ['m-fav', 'Quitar de favoritos'] : ['m-fav', '+ Agregar a favoritos']);
+  ops.push(['l-menu', '☰ Listas…']);
   if (estado.viendo[d.slug]) ops.push(['m-sv', 'Quitar de «Seguir viendo»']);
   ops.push(d.slug in estado.vistas ? ['m-novista', 'Marcar como no vista'] : ['m-vista', '✓ Marcar como vista']);
   ops.push(['m-cerrar', 'Cancelar']);
@@ -829,9 +837,9 @@ function refrescar(quitada) {
   render();
 }
 function hacerMenu(acc) {
+  if (acc === 'm-cerrar') { Listas.cerrar(); return {}; }
   const d = menuDe;
   if (!d) return {};
-  if (acc === 'm-cerrar') { cerrarMenu(); return {}; }
   cerrarMenu(false);
   const fl = d.el && filaDe(d.el) && filaDe(d.el).dataset.fila;
   if (acc === 'm-ver') { irA('#/ver/' + encodeURIComponent(d.slug)); return {}; }

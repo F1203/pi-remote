@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import listas
 import notas
 
 SITIO = "https://animeav1.com"
@@ -166,6 +167,7 @@ def _leer():
     e.setdefault("vistos", {})   # slug -> [números de episodio]
     e.setdefault("completas", {})  # slug -> True: serie finalizada con todos los episodios vistos
     e.setdefault("servidor", "")  # último servidor elegido a mano
+    listas.asegurar(e)
     return e
 
 
@@ -189,6 +191,7 @@ def _marcar_vistos(e, slug, q):
         e["vistos"].pop(slug)
     if q.get("completa") == "1":
         e["completas"][slug] = True
+        listas.termino(e, slug)
     else:
         e["completas"].pop(slug, None)
     if not eps:
@@ -233,6 +236,8 @@ def guardar(q):
         elif acc == "progreso" and slug:
             ep, t, d = _ep(q.get("ep", 0)), float(q.get("t", 0)), float(q.get("d", 0))
             eps = (e["viendo"].get(slug) or {}).get("eps", {})
+            if eps.get(_clave(ep), [0])[0] < 60 <= t:  # una vez por episodio: si se saca a mano, no vuelve enseguida
+                listas.empezo(e, slug, q)
             eps[_clave(ep)] = [t, d]
             e["viendo"][slug] = {"id": q.get("id"), "title": q.get("title", ""), "ep": ep, "t": t, "d": d,
                                  "visto": False, "fecha": time.time(), "eps": eps}
@@ -240,6 +245,9 @@ def guardar(q):
             _marcar_vistos(e, slug, q)
         elif acc == "quitar" and slug:  # sacarlo de «seguir viendo»
             e["viendo"].pop(slug, None)
+        elif (acc or "").startswith("l-"):
+            if not listas.guardar(e, q):
+                return {"ok": False, "error": "no se pudo cambiar la lista", "estado": e}
         else:
             return {"ok": False, "error": "acción desconocida"}
         _escribir(e)

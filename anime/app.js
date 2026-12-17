@@ -29,7 +29,7 @@ async function apiC(ruta, q = {}) {
   return cache.get(k);
 }
 
-let estado = { audio: 'SUB', lista: {}, viendo: {}, vistos: {}, completas: {}, servidor: '' };
+let estado = { audio: 'SUB', lista: {}, viendo: {}, vistos: {}, completas: {}, listas: [], servidor: '' };
 const { guardar, listo, alCerrar } = Progreso.cola(api, (e) => { estado = e; pintarAudio(); });
 alCerrar(() => guardarProgreso());
 
@@ -90,6 +90,7 @@ function enfocar(el, { suave = true } = {}) {
   if (!foco) return;
   foco.classList.add('foco');
   const fila = filaDe(foco);
+  if (el.closest('#m-opciones')) { el.scrollIntoView({ block: 'nearest' }); return; } // muchas listas: se corre el menú
   // Fila horizontal: correrla para que la tarjeta quede a la vista
   const cont = foco.closest('.fila-items, .chips');
   if (cont) {
@@ -190,9 +191,10 @@ function accion(a) {
     return { media: 'seek', s: a === 'rw5' ? -5 : 5 };
   }
   if (menuAbierto()) {
-    if (a === 'menu' || a === 'back') { cerrarMenu(); return {}; }
-    if (a === 'ok') return activar(foco);
-    if (['up', 'down', 'left', 'right'].includes(a)) { mover(a); return {}; }
+    if (a === 'menu' || a === 'back') { Listas.cerrar(); return {}; }
+    if (a === 'ok') return enInput ? Listas.hacer('l-guardar') : activar(foco);
+    if (enInput && (a === 'left' || a === 'right')) return {}; // dentro del texto
+    if (['up', 'down', 'left', 'right'].includes(a)) { if (enInput) document.activeElement.blur(); mover(a); return {}; }
     cerrarMenu(); // otra cosa (Inicio, Buscar…): cerrar el menú y seguir
   }
   if (a === 'menu') return abrirMenu();
@@ -302,14 +304,14 @@ async function render() {
   cerrarMenu();
   if (r.nombre === 'ver') { await ver(r.p[1], r.p[2]); return; }
   salirDelVideo();
-  document.querySelectorAll('#barra .menu').forEach((b) => b.classList.toggle('activo', b.dataset.ir === '#/' + (r.nombre === 'inicio' ? '' : r.nombre)));
+  document.querySelectorAll('#barra .menu').forEach((b) => b.classList.toggle('activo', b.dataset.ir === '#/' + ({ inicio: '', listas: 'lista' }[r.nombre] ?? r.nombre)));
   const pant = $('#pantalla');
   pant.innerHTML = '<div class="estado">Cargando…</div>';
   enfocar(null);
   await listo(); // lo recién visto, ya guardado
   if (paginaActual !== h) return;
   try {
-    const pagina = { inicio: pInicio, serie: pSerie, catalogo: pCatalogo, horario: pHorario, buscar: pBuscar, lista: pLista }[r.nombre] || pInicio;
+    const pagina = { inicio: pInicio, serie: pSerie, catalogo: pCatalogo, horario: pHorario, buscar: pBuscar, lista: pLista, listas: Listas.pagina }[r.nombre] || pInicio;
     await pagina(pant, r);
   } catch (e) {
     if (paginaActual !== h) return;
@@ -386,6 +388,8 @@ const tSeguir = (x) => tEpisodio(x.s, x.ep, {
   sub: x.siguiente ? 'Siguiente episodio' : x.t ? `Quedó en ${mmss(x.t)}` : '',
 });
 
+Listas.configurar({ base: '#/lista', tarjeta: (s) => tPortada(s) });
+
 // ---------- Páginas ----------
 async function pInicio(pant) {
   const d = await apiC('inicio');
@@ -408,6 +412,7 @@ async function pInicio(pant) {
   })).join(''));
   const ml = await miListaPorDia().catch(() => null);
   html += ml ? fila('lista', 'Mi lista', ml.html, ml.extra) : '';
+  html += Listas.filas();
   html += fila('nuevos', 'Recién agregados', d.nuevos.map((s) => tPortada(s, { sub: s.cat })).join(''));
   html += '<div id="mas-filas"></div>';
   pant.innerHTML = html;
@@ -448,6 +453,7 @@ async function pSerie(pant, r) {
       <div class="botones" data-fila="acciones">
         ${boton ? `<button class="boton principal" data-f data-inicial data-k="a:ver" data-ir="#/ver/${esc(slug)}/${epBoton}">${esc(boton)}</button>` : ''}
         <button class="boton ${enLista ? 'marcado' : ''}" data-f data-k="a:lista" data-accion="lista" data-slug="${esc(slug)}" data-id="${s.id}" data-title="${esc(s.title)}">${enLista ? '✓ En mi lista' : '+ Mi lista'}</button>
+        ${Listas.boton(slug)}
         ${estado.viendo[slug] ? `<button class="boton" data-f data-k="a:quitar" data-accion="quitar" data-slug="${esc(slug)}">Quitar de «Seguir viendo»</button>` : ''}
       </div></div></section>
     ${bloques.length > 1 ? `<div class="chips" data-fila="bloques">${bloques.map((b, i) =>
@@ -592,10 +598,10 @@ async function miListaPorDia() {
 
 async function pLista(pant) {
   const [sv, ml] = await Promise.all([seguirViendo(), miListaPorDia()]);
-  pant.innerHTML = `${ml ? fila('lista', 'Mi lista', ml.html, ml.extra)
+  pant.innerHTML = `${Listas.botones()}${ml ? fila('lista', 'Mi lista', ml.html, ml.extra)
       : '<section class="fila"><h2>Mi lista</h2><div class="vacio">Todavía no agregaste nada. Mantené OK sobre una serie y elegí «+ Agregar a mi lista».</div></section>'}
     ${sv.length ? `<section class="fila"><h2>Seguir viendo</h2><div class="grilla ancha" data-fila="sv" data-grilla>
-      ${sv.map(tSeguir).join('')}</div></section>` : ''}`;
+      ${sv.map(tSeguir).join('')}</div></section>` : ''}${Listas.filas({ vacias: true })}`;
 }
 
 // ---------- Botones ----------
@@ -614,6 +620,7 @@ try { ponerZoom(+localStorage.getItem('pitv-zoom') || 1); } catch (e) { ponerZoo
 function hacer(acc, el) {
   if (acc === 'zoom') { ponerZoom(zoom % 3 + 1); if (foco) enfocar(foco, { suave: false }); toast('Zoom ' + zoom + ' de 3'); return {}; }
   if (acc.startsWith('m-')) return hacerMenu(acc);
+  if (acc.startsWith('l-')) return Listas.hacer(acc, el);
   if (acc === 'reintentar') { cache.clear(); render(); return {}; }
   if (acc === 'youtube') { location.href = '../youtube/'; return {}; }
   if (acc === 'pelis') { location.href = '../pelis/'; return {}; }
@@ -832,6 +839,7 @@ function abrirMenu() {
   const enSuSerie = ruta().nombre === 'serie' && ruta().p[1] === d.slug;
   if (!enSuSerie) ops.push(['m-serie', d.enVideo ? 'Ir a los episodios' : 'Ir a la serie']);
   ops.push(estado.lista[d.slug] ? ['m-lista', 'Quitar de mi lista'] : ['m-lista', '+ Agregar a mi lista']);
+  ops.push(['l-menu', '☰ Listas…']);
   if (estado.viendo[d.slug]) ops.push(['m-sv', 'Quitar de «Seguir viendo»']);
   const ep = d.ep != null && d.ep !== '' ? +d.ep : null;
   if (ep !== null) {
@@ -872,9 +880,9 @@ function refrescar(quitada) {
   render();
 }
 function hacerMenu(acc) {
+  if (acc === 'm-cerrar') { Listas.cerrar(); return {}; }
   const d = menuDe;
   if (!d) return {};
-  if (acc === 'm-cerrar') { cerrarMenu(); return {}; }
   cerrarMenu(false);
   if (acc === 'm-serie') { if (viendo) irDeVideoASerie(); else irA(`#/serie/${encodeURIComponent(d.slug)}`); return {}; }
   if (['m-visto', 'm-novisto', 'm-hasta', 'm-todos', 'm-notodos'].includes(acc)) {

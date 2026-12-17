@@ -38,7 +38,7 @@ button { font: inherit; color: inherit; }
 }
 #barra .marca { font-weight: 800; font-size: 1.5rem; letter-spacing: 0.02em; margin-right: 1.4rem; }
 #barra .marca span { color: var(--acento2); }
-#barra .pista { margin-left: auto; color: #6f788a; font-size: 0.9rem; }
+#barra .pista {  white-space: nowrap; margin-left: auto; color: #6f788a; font-size: 0.9rem; }
 #barra .reloj { margin-left: 1.6rem; font-size: 1.3rem; color: var(--suave); font-variant-numeric: tabular-nums; }
 .menu {
   border: 0; background: none; padding: 0.45rem 1rem; border-radius: 999px;
@@ -206,6 +206,17 @@ body.viendo #reproductor { display: block; }
 #menu p { margin: 0.2rem 0 0; color: var(--suave); }
 #m-opciones { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 1.3rem; }
 #m-opciones .boton { width: 100%; justify-content: center; }
+#m-opciones { max-height: 62vh; overflow-y: auto; scrollbar-width: none; padding: 0.5rem; margin-left: -0.5rem; margin-right: -0.5rem; }
+#m-opciones input {
+  width: 100%; box-sizing: border-box; background: var(--panel2); color: var(--texto); border: 0.2rem solid transparent;
+  border-radius: 1rem; padding: 0.8rem 1.2rem; font: inherit; font-size: 1.3rem; outline: none;
+}
+#m-opciones input.foco { border-color: #fff; }
+
+/* Mis listas */
+.mis-listas { padding: 1.1rem 3rem 0.6rem; }
+.titulo-lista { margin: 1rem 3rem 0; font-size: 2rem; }
+.titulo-lista small { font-size: 1.1rem; color: var(--suave); font-weight: 500; margin-left: 0.8rem; }
 
 /* ---------- Mensajes ---------- */
 #toast {

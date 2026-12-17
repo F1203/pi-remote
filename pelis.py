@@ -15,6 +15,7 @@ import urllib.request
 from html import unescape
 from pathlib import Path
 
+import listas
 import notas
 
 UA = "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
@@ -257,6 +258,7 @@ def _leer():
         for k in e["vistas"]:
             e["viendo"].pop(k)
     e.setdefault("servidor", "")    # último servidor elegido a mano
+    listas.asegurar(e)
     for lista in (e["favoritos"], e["viendo"], e["vistas"]):
         for v in lista.values():
             if v.get("img", "").startswith("/"):
@@ -287,6 +289,8 @@ def guardar(q):
             else:
                 e["favoritos"].pop(slug, None)
         elif acc == "progreso" and slug:
+            if e["viendo"].get(slug, {}).get("t", 0) < 60 <= float(q.get("t", 0)):
+                listas.empezo(e, slug, q)
             e["viendo"][slug] = {
                 "title": q.get("title", "")[:200], "img": q.get("img", "")[:400],
                 "url": q.get("url", "")[:400], "sitio": q.get("sitio", "cinecalidad"),
@@ -301,10 +305,14 @@ def guardar(q):
                 e["vistas"][slug] = {"title": q.get("title", "")[:200], "img": q.get("img", "")[:400],
                                      "url": q.get("url", "")[:400], "fecha": time.time()}
                 e["viendo"].pop(slug, None)
+                listas.termino(e, slug)
             else:
                 e["vistas"].pop(slug, None)
         elif acc == "quitar" and slug:
             e["viendo"].pop(slug, None)
+        elif (acc or "").startswith("l-"):
+            if not listas.guardar(e, q):
+                return {"ok": False, "error": "no se pudo cambiar la lista", "estado": e}
         else:
             return {"ok": False, "error": "acción desconocida"}
         _escribir(e)
