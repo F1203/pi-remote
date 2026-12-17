@@ -137,6 +137,23 @@ def cc_nota(slug):
     return _cc_nota(_get(f"{CC_HOST}/pelicula/{slug}/", dura=0))
 
 
+def _cc_relacionadas(html):
+    """«Tal vez te interesen estas otras películas», al final de la ficha."""
+    pelis = []
+    m = re.search(r"<ul class=[\"']?related-posts.*?</ul>", html, re.DOTALL)
+    for img, url, titulo in re.findall(r"<img[^>]*?\ssrc=(\S+).*?<a\s+href=(\S+?)\s*>([^<]+)</a>", m.group(0) if m else "", re.DOTALL):
+        url = _absoluta(url)
+        slug = url.rstrip("/").rsplit("/", 1)[-1]
+        if "/pelicula/" not in url:
+            continue
+        titulo = re.sub(r"\s+online$", "", unescape(titulo).strip(), flags=re.I)
+        anio = re.search(r"-((?:19|20)\d\d)-", slug)
+        # La miniatura es diminuta (40x55): la misma portada en el tamaño de las tarjetas
+        pelis.append({"slug": slug, "url": url, "title": f"{titulo} ({anio.group(1)})" if anio and "(" not in titulo else titulo,
+                      "img": re.sub(r"-\d+x\d+(\.\w+)$", r"-220x320\1", _absoluta(img)), "generos": [], "sitio": "cinecalidad"})
+    return pelis
+
+
 def cc_pelicula(slug):
     """Detalles y servidores de una película de Cinecalidad."""
     url = f"{CC_HOST}/pelicula/{slug}/"
@@ -215,7 +232,7 @@ def cc_pelicula(slug):
         "generos": generos, "director": director, "anio": anio, "elenco": elenco,
         "audio": audio, "calidad": calidad, "original": original,
         "img_grande": _img_grande(img),
-        "servidores": servidores, "trailer": trailer, "sitio": "cinecalidad",
+        "relacionadas": _cc_relacionadas(html), "servidores": servidores, "trailer": trailer, "sitio": "cinecalidad",
     }
 
 

@@ -115,6 +115,14 @@ Después de cambiar la extensión hay que recargarla en `brave://extensions`.
 Funcionan desde cualquier programa: el servidor trae Brave al frente (`ventanas.py`, aunque esté minimizado
 o tapado por algo en pantalla completa) y abre esa página en la pestaña activa. Si Brave está cerrado, lo arranca.
 
+## Salir de pantalla completa (anime, YouTube y pelis)
+
+El botón **Completa** del celular achica el video (sigue andando) y muestra al lado el título, los datos y la
+sinopsis, y debajo qué más ver: en YouTube, los recomendados de ese video; en pelis, las que recomienda
+Cinecalidad y más del mismo género; en anime, los episodios, los relacionados y otras series de los mismos géneros.
+OK sobre el video (o **Completa** otra vez) vuelve a pantalla completa; **Atrás** sube al video y, si ya está
+arriba, sale. Es común a los tres modos: `anime/ficha.js`.
+
 ## Modo anime
 
 Una pantalla propia, estilo Smart TV, con el contenido de animeav1.com: `http://<pi>:8080/anime/`.

@@ -78,6 +78,7 @@ const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).v
 function capa() {
   if (menuAbierto()) return $('#menu');
   if ($('#aviso').classList.contains('abierto')) return $('#aviso');
+  if (viendo && Ficha.abierta()) return $('#ficha');
   if (viendo) return $('#controles').classList.contains('abierto') ? $('#controles') : null;
   return $('#app');
 }
@@ -100,7 +101,8 @@ function enfocar(el, { suave = true } = {}) {
     if (izq - pad < cont.scrollLeft) cont.scrollTo({ left: Math.max(0, izq - pad * 2), behavior: suave ? 'smooth' : 'auto' });
     else if (der + pad > cont.scrollLeft + cont.clientWidth) cont.scrollTo({ left: der + pad - cont.clientWidth, behavior: suave ? 'smooth' : 'auto' });
   }
-  if (viendo || (fila && fila.id === 'barra')) return;
+  if (viendo) { Ficha.mostrar(foco, suave); return; }
+  if (fila && fila.id === 'barra') return;
   // Vertical: que se vea la fila entera (con su título); en las grillas, la tarjeta
   const bloque = fila && !fila.hasAttribute('data-grilla') && fila.getBoundingClientRect().height < innerHeight * 0.7
     ? (fila.closest('.fila') || fila) : foco;
@@ -226,6 +228,7 @@ function atras() {
   const a = document.activeElement;
   if (a && a.tagName === 'INPUT') { a.blur(); return {}; }
   if ($('#aviso').classList.contains('abierto')) { cancelarSiguiente(); return {}; }
+  if (viendo && Ficha.subir()) return {};
   if (viendo && $('#controles').classList.contains('abierto')) { cerrarControles(); return {}; }
   if (viendo) { if (pasos()) volver(); else irDeVideoASerie(); return {}; }
   if (ruta().nombre === 'inicio') {
@@ -326,6 +329,7 @@ async function render() {
   if (el) { scrollTo({ top: m.y }); enfocar(el, { suave: false }); } else { scrollTo({ top: 0 }); enfocar(inicial(), { suave: false }); }
 }
 function inicial() {
+  if (viendo) return Ficha.abierta() ? Ficha.video : null;
   return $('#pantalla [data-inicial]') || $('#pantalla [data-f]') || $('#barra [data-f]');
 }
 
@@ -336,8 +340,8 @@ function tPortada(s, { sub = '', insignia = '' } = {}) {
     ${insignia ? `<span class="insignia">${esc(insignia)}</span>` : ''}${estado.completas[s.slug] ? '<span class="insignia visto">✓</span>' : ''}</div>
     <div class="titulo ${sub ? 'con-sub' : ''}">${esc(s.title)}</div>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>`;
 }
-function tEpisodio(s, n, { titulo, sub = '', k, progreso, visto, inicialAttr = '', ir } = {}) {
-  return `<div class="tarjeta ancha" data-f ${inicialAttr} data-k="${esc(k || `e:${s.slug}:${n}`)}" data-ir="${esc(ir || `#/ver/${s.slug}/${n}`)}" ${datosSerie(s)} data-ep="${esc(n)}">
+function tEpisodio(s, n, { titulo, sub = '', k, progreso, visto, inicialAttr = '', destino } = {}) {
+  return `<div class="tarjeta ancha" data-f ${inicialAttr} data-k="${esc(k || `e:${s.slug}:${n}`)}" ${destino || `data-ir="${esc(`#/ver/${s.slug}/${n}`)}"`} ${datosSerie(s)} data-ep="${esc(n)}">
     <div class="img"><img loading="lazy" src="${IMG.captura(s.id, n)}" data-alt="${IMG.mini(s.id)}|${IMG.fondo(s.id)}" alt="">
     <span class="insignia">Ep ${n}</span>${visto ? '<span class="insignia visto">✓</span>' : ''}
     ${progreso ? `<div class="progreso"><i style="width:${Math.round(progreso * 100)}%"></i></div>` : ''}</div>
@@ -425,6 +429,13 @@ async function pInicio(pant) {
   if (location.hash === hash && $('#mas-filas')) $('#mas-filas').outerHTML = filas.join('');
 }
 
+// Series largas: los episodios de a 50 (una fila de rangos para elegir)
+function enBloques(eps) {
+  const bloques = [];
+  for (let i = 0; i < eps.length; i += 50) bloques.push(eps.slice(i, i + 50));
+  return bloques;
+}
+
 async function pSerie(pant, r) {
   const slug = r.p[1];
   const s = await apiC('serie', { slug });
@@ -437,10 +448,7 @@ async function pSerie(pant, r) {
   if (prox) boton = prox.t > 5 ? `▶ Continuar ep ${prox.ep} (${mmss(prox.t)})` : `▶ Ver episodio ${prox.ep}`;
   else if (primero !== undefined) boton = `▶ Ver episodio ${primero}`;
   const epBoton = prox ? prox.ep : primero;
-  // Series largas: los episodios de a 50 (una fila de rangos para elegir)
-  const BLOQUE = 50;
-  const bloques = [];
-  for (let i = 0; i < eps.length; i += BLOQUE) bloques.push(eps.slice(i, i + BLOQUE));
+  const bloques = enBloques(eps);
   const elegido = Math.max(0, bloques.findIndex((b) => b.includes(epBoton)));
   const rq = r.q.b !== undefined ? Math.min(+r.q.b, bloques.length - 1) : elegido;
   pant.innerHTML = `<section class="detalle"><img class="fondo" src="${IMG.fondo(s.id)}" data-alt="${IMG.mini(s.id)}" alt="">
@@ -663,8 +671,10 @@ let viendo = null;   // {slug, ep, serie, embeds, audio, servidor, ...}
 let winFull = false;
 let ocultarT = 0, siguienteT = 0, guardarT = 0;
 
+// Al salir, el video se achica y aparecen sus datos y qué más ver (ficha.js)
 function pantallaCompleta(on) {
   winFull = on;
+  if (on) Ficha.cerrar(); else if (viendo) { cerrarControles(); Ficha.abrir(); }
   return { winFull: on };
 }
 function elegirServidor(lista, preferido) {
@@ -734,7 +744,7 @@ function cargarServidor(srv) {
     await sleep(6000);
     if (viendo === v && v.intento === intento && !v.arranco) {
       aExt({ autoplay: true });
-      if (conExtension) toast('Si no arranca: ↓ y elegí otro servidor');
+      if (conExtension && !Ficha.abierta()) toast('Si no arranca: ↓ y elegí otro servidor');
     }
   })();
 }
@@ -742,6 +752,7 @@ function cargarServidor(srv) {
 function pintarControles() {
   const v = viendo;
   if (!v) return;
+  Ficha.pintar();
   const s = v.serie;
   const eps = s ? s.episodes : [];
   const i = eps.indexOf(v.ep);
@@ -761,6 +772,7 @@ function pintarControles() {
 }
 
 function abrirControles(conFoco = true, dura = 10000) {
+  if (Ficha.abierta()) return;
   $('#controles').classList.add('abierto');
   if (conFoco) enfocar($('#controles .activo[data-accion="srv"]') && foco && foco.dataset.accion === 'srv' ? foco : $('#controles [data-inicial]'));
   else enfocar(null);
@@ -770,11 +782,17 @@ function abrirControles(conFoco = true, dura = 10000) {
 function cerrarControles() {
   clearTimeout(ocultarT);
   $('#controles').classList.remove('abierto');
+  if (Ficha.abierta()) return; // el foco está en la ficha
   enfocar(null);
   aExt({ park: true });
 }
 
 function accionVideo(a) {
+  if (Ficha.abierta()) {
+    if (a === 'ok') return activar(foco && foco.isConnected ? foco : Ficha.video);
+    mover(a);
+    return {};
+  }
   const abiertos = $('#controles').classList.contains('abierto') && foco;
   if (abiertos) {
     clearTimeout(ocultarT); ocultarT = setTimeout(cerrarControles, 10000);
@@ -791,9 +809,13 @@ function accionVideo(a) {
 
 function hacerVideo(acc, el) {
   const v = viendo;
+  if (acc === 'f-completa') { aExt(pantallaCompleta(true)); return {}; }
+  if (acc === 'f-texto') { Ficha.alternarTexto(); return {}; }
   if (acc === 'siguiente-ya') { siguienteYa(); return {}; }
   if (acc === 'cancelar-siguiente') { cancelarSiguiente(); return {}; }
   if (!v) return {};
+  if (acc === 'ep' && +el.dataset.n === v.ep) { aExt(pantallaCompleta(true)); return {}; } // el que se está viendo
+  if (acc === 'f-bloque') { v.bloque = +el.dataset.b; Ficha.pintar(); return {}; }
   if (acc === 'ep') { history.replaceState(history.state, '', `#/ver/${encodeURIComponent(v.slug)}/${el.dataset.n}`); render(); return {}; }
   if (acc === 'a-serie') { irDeVideoASerie(); return {}; }
   if (acc === 'audio-ep') {
@@ -810,6 +832,48 @@ function hacerVideo(acc, el) {
   }
   return {};
 }
+
+// ---------- Fuera de pantalla completa (ficha.js): sinopsis, episodios y recomendaciones ----------
+Ficha.configurar(() => {
+  const v = viendo, s = v.serie;
+  if (!s) return { titulo: `Episodio ${v.ep}`, etiquetas: [], texto: '', botones: '', filas: '' };
+  const eps = s.episodes, sig = eps[eps.indexOf(v.ep) + 1];
+  const vistos = new Set(estado.vistos[v.slug] || []);
+  const bloques = enBloques(eps);
+  const b = v.bloque ?? Math.max(0, bloques.findIndex((x) => x.includes(v.ep)));
+  const episodios = (bloques[b] || []).map((n) => {
+    const g = progresoEp(v.slug, n), actual = n === v.ep;
+    return tEpisodio(s, n, { titulo: `Episodio ${n}`, sub: actual ? 'Viendo ahora' : ' ', visto: vistos.has(n), progreso: g && g.d ? g.t / g.d : 0,
+      inicialAttr: actual ? 'data-actual' : '', destino: `data-accion="ep" data-n="${n}"` });
+  }).join('');
+  if (!v.recomendadas) { v.recomendadas = []; recomendadas(s).then((r) => { v.recomendadas = r; if (viendo === v) Ficha.pintar(); }); }
+  return {
+    titulo: s.title, texto: s.synopsis,
+    etiquetas: [`Episodio ${v.ep}`, s.cat, s.year, s.status, s.score ? '★ ' + s.score : '', ...s.genres.slice(0, 3)],
+    botones: (sig !== undefined ? Ficha.boton('f-sig', 'ep', `Ep ${sig} ⏭`, { attrs: `data-n="${sig}"` }) : '')
+      + Ficha.boton('f-lista', 'lista', estado.lista[v.slug] ? '✓ En mi lista' : '+ Mi lista',
+        { clase: estado.lista[v.slug] ? 'marcado' : '', attrs: datosSerie(s) + ` data-slug="${esc(v.slug)}"` }),
+    filas: (bloques.length > 1 ? `<div class="chips" data-fila="f-bloques">${bloques.map((x, i) =>
+      `<button class="chip ${i === b ? 'activo' : ''}" data-f ${i === b ? 'data-actual' : ''} data-k="fb:${i}" data-accion="f-bloque" data-b="${i}">${x[0]}–${x[x.length - 1]}</button>`).join('')}</div>` : '')
+      + fila('f-eps', 'Episodios', episodios, `<small>${eps.length}</small>`)
+      + fila('f-rel', 'Relacionados', s.relations.map((x) => tPortada(x)).join(''))
+      + fila('f-rec', 'También te puede gustar', v.recomendadas.map((x) => tPortada(x, { sub: x.cat })).join('')),
+  };
+});
+// animeav1 no recomienda: las más populares de sus géneros, primero las que comparten más géneros
+async function recomendadas(s) {
+  const generos = s.genres.map((g) => (GENEROS.find(([, n]) => n.toLowerCase() === g.toLowerCase()) || [])[0]).filter(Boolean).slice(0, 4);
+  const listas = await Promise.all(generos.map((genre) => apiC('catalogo', { genre, order: 'popular' }).then((c) => c.results).catch(() => [])));
+  const no = new Set([s.slug, ...s.relations.map((x) => x.slug)]), puntos = new Map();
+  listas.forEach((l) => l.forEach((x, i) => {
+    if (no.has(x.slug)) return;
+    const p = puntos.get(x.slug) || { x, n: 0, orden: 0 };
+    p.n++; p.orden += i;
+    puntos.set(x.slug, p);
+  }));
+  return [...puntos.values()].sort((a, b) => b.n - a.n || a.orden - b.orden).slice(0, 20).map((p) => p.x);
+}
+
 function irDeVideoASerie() {
   const v = viendo;
   if (!v) return;
@@ -826,7 +890,7 @@ let focoAntes = null;
 const menuAbierto = () => $('#menu').classList.contains('abierto');
 function abrirMenu() {
   let d = null;
-  if (viendo && viendo.serie) d = { slug: viendo.slug, id: viendo.serie.id, title: viendo.serie.title, ep: viendo.ep, enVideo: true };
+  if (viendo && viendo.serie && !(Ficha.abierta() && foco && foco.dataset.serie && foco.dataset.ep !== String(viendo.ep))) d = { slug: viendo.slug, id: viendo.serie.id, title: viendo.serie.title, ep: viendo.ep, enVideo: true };
   else if (foco && foco.isConnected && foco.dataset.serie) d = { slug: foco.dataset.serie, id: foco.dataset.id, title: foco.dataset.title, ep: foco.dataset.ep, el: foco };
   else if (ruta().nombre === 'serie' && $('#pantalla [data-accion="lista"]')) {
     const b = $('#pantalla [data-accion="lista"]');
@@ -859,13 +923,14 @@ function abrirMenu() {
 function cerrarMenu(volver = true) {
   if (!menuAbierto()) return;
   $('#menu').classList.remove('abierto');
-  if (volver) enfocar(focoAntes && focoAntes.isConnected && !viendo ? focoAntes : null);
+  if (volver) enfocar(Ficha.abierta() ? (focoAntes && focoAntes.isConnected ? focoAntes : Ficha.video)
+    : focoAntes && focoAntes.isConnected && !viendo ? focoAntes : null);
   if (viendo) cerrarControles(); // de vuelta al video, sin el panel
 }
 // Después de cambiar la lista o «seguir viendo»: volver a dibujar la página, con el foco en la
 // misma tarjeta o, si desapareció de su fila, en la de al lado
 function refrescar(quitada) {
-  if (viendo) return;
+  if (viendo) { Ficha.pintar(); return; }
   const el = menuDe && menuDe.el;
   let k = el && el.dataset.k, fila = el && filaDe(el) && filaDe(el).dataset.fila;
   if (quitada && el) {
@@ -884,10 +949,10 @@ function hacerMenu(acc) {
   const d = menuDe;
   if (!d) return {};
   cerrarMenu(false);
-  if (acc === 'm-serie') { if (viendo) irDeVideoASerie(); else irA(`#/serie/${encodeURIComponent(d.slug)}`); return {}; }
+  if (acc === 'm-serie') { if (d.enVideo) irDeVideoASerie(); else irA(`#/serie/${encodeURIComponent(d.slug)}`); return {}; }
   if (['m-visto', 'm-novisto', 'm-hasta', 'm-todos', 'm-notodos'].includes(acc)) {
     const on = !acc.startsWith('m-no'), ep = +d.ep;
-    if (viendo) viendo.aMano = true; // en este video ya no se marca ni desmarca solo
+    if (viendo && d.enVideo) viendo.aMano = true; // en este video ya no se marca ni desmarca solo
     apiC('serie', { slug: d.slug }).then((s) => {
       const eps = acc.endsWith('todos') ? s.episodes : acc === 'm-hasta' ? s.episodes.filter((n) => n <= ep) : [ep];
       return marcarVistos(s, eps, on);
@@ -927,6 +992,7 @@ function salirDelVideo(cambiando = false) {
   $('#aviso').classList.remove('abierto');
   $('#controles').classList.remove('abierto');
   $('#reproductor').querySelectorAll('iframe').forEach((f) => f.remove());
+  Ficha.cerrar();
   if (cambiando) return; // otro episodio: sigue en pantalla completa
   document.body.classList.remove('viendo');
   if (winFull) { winFull = false; aExt({ winFull: false }); }
@@ -993,7 +1059,7 @@ function siguienteYa() {
 function cancelarSiguiente() {
   clearTimeout(siguienteT);
   $('#aviso').classList.remove('abierto');
-  enfocar(null);
+  enfocar(Ficha.abierta() ? Ficha.video : null);
 }
 
 // En el catálogo: cerca del final de la grilla, traer más

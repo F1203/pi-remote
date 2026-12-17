@@ -193,6 +193,7 @@ const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).v
 function capa() {
   if (menuAbierto()) return $('#menu');
   if ($('#aviso').classList.contains('abierto')) return $('#aviso');
+  if (viendo && Ficha.abierta()) return $('#ficha');
   if (viendo) return $('#controles').classList.contains('abierto') ? $('#controles') : null;
   return $('#app');
 }
@@ -213,7 +214,8 @@ function enfocar(el, { suave = true } = {}) {
     if (izq - pad < cont.scrollLeft) cont.scrollTo({ left: Math.max(0, izq - pad * 2), behavior: suave ? 'smooth' : 'auto' });
     else if (der + pad > cont.scrollLeft + cont.clientWidth) cont.scrollTo({ left: der + pad - cont.clientWidth, behavior: suave ? 'smooth' : 'auto' });
   }
-  if (viendo || (fila && fila.id === 'barra')) return;
+  if (viendo) { Ficha.mostrar(foco, suave); return; }
+  if (fila && fila.id === 'barra') return;
   const bloque = fila && !fila.hasAttribute('data-grilla') && fila.getBoundingClientRect().height < innerHeight * 0.7
     ? (fila.closest('.fila') || fila) : foco;
   const r = bloque.getBoundingClientRect();
@@ -288,7 +290,7 @@ function accion(a) {
   const enInput = document.activeElement && document.activeElement.tagName === 'INPUT';
   if (['play', 'rw5', 'ff5', 'cc', 'full'].includes(a)) {
     if (!viendo) return { ok: false };
-    if (a === 'full') return { winFull: (winFull = !winFull) };
+    if (a === 'full') return pantallaCompleta(!winFull);
     if (a === 'play') return { media: 'play' };
     if (a === 'cc') return { media: 'cc' };
     return { media: 'seek', s: a === 'rw5' ? -5 : 5 };
@@ -331,6 +333,7 @@ function atras() {
   const a = document.activeElement;
   if (a && a.tagName === 'INPUT') { a.blur(); return {}; }
   if ($('#aviso').classList.contains('abierto')) { cancelarSiguiente(); return {}; }
+  if (viendo && Ficha.subir()) return {};
   if (viendo && $('#controles').classList.contains('abierto')) { cerrarControles(); return {}; }
   if (viendo) { if (pasos()) volver(); else irA('#/'); return {}; }
   if (ruta().nombre === 'inicio') {
@@ -425,6 +428,7 @@ async function render() {
   if (el) { scrollTo({ top: m.y }); enfocar(el, { suave: false }); } else { scrollTo({ top: 0 }); enfocar(inicial(), { suave: false }); }
 }
 function inicial() {
+  if (viendo) return Ficha.abierta() ? Ficha.video : null;
   return $('#pantalla [data-inicial]') || $('#pantalla [data-f]') || $('#barra [data-f]');
 }
 
@@ -679,6 +683,12 @@ let viendo = null; // {id, info, desde, cola, relacionados, ultimo, ...}
 let winFull = false;
 let ocultarT = 0, siguienteT = 0, guardarT = 0;
 
+// Al salir, el video se achica y aparecen sus datos y qué más ver (ficha.js)
+function pantallaCompleta(on) {
+  winFull = on;
+  if (on) Ficha.cerrar(); else if (viendo) { cerrarControles(); Ficha.abrir(); }
+  return { winFull: on };
+}
 function ver(id, t = 0) {
   if (viendo && viendo.id === id) return;
   salirDelVideo(true);
@@ -718,7 +728,13 @@ function ver(id, t = 0) {
     const res = (d.contents && d.contents.twoColumnWatchNextResults) || {};
     const prim = buscar(res.results, (x) => x.videoPrimaryInfoRenderer);
     const dueño = buscar(res.results, (x) => x.videoOwnerRenderer);
-    if (prim) v.info.title = texto(prim.title) || v.info.title;
+    if (prim) {
+      v.info.title = texto(prim.title) || v.info.title;
+      const vistas = buscar(prim.viewCount, (x) => x.shortViewCount || x.viewCount);
+      v.detalle = [texto(vistas), texto(prim.relativeDateText)];
+    }
+    const sec = buscar(res.results, (x) => x.videoSecondaryInfoRenderer);
+    if (sec) v.descripcion = texto(sec.attributedDescription) || texto(sec.description);
     if (dueño) {
       v.info.canal = texto(dueño.title) || v.info.canal;
       v.info.canalId = idCanal(dueño.navigationEndpoint || dueño.title) || v.info.canalId;
@@ -739,6 +755,7 @@ function siguienteDe(v) {
 function pintarControles() {
   const v = viendo;
   if (!v) return;
+  Ficha.pintar();
   $('#c-titulo').textContent = v.info.title || 'Video';
   $('#c-ayuda').textContent = (v.info.canal ? v.info.canal + ' · ' : '') + 'Con el panel cerrado: ←/→ 10 s · OK pausa · ↑ o Atrás: cerrar este panel';
   const i = v.cola.indexOf(v.id);
@@ -756,6 +773,7 @@ function pintarControles() {
   $('#c-rel').innerHTML = fila('rel', 'Relacionados', v.relacionados.map((x) => tVideo(x, { k: 'r:' + x.id })).join(''));
 }
 function abrirControles(conFoco = true, dura = 10000) {
+  if (Ficha.abierta()) return;
   $('#controles').classList.add('abierto');
   enfocar(conFoco ? $('#controles [data-inicial]') : null);
   clearTimeout(ocultarT);
@@ -764,10 +782,16 @@ function abrirControles(conFoco = true, dura = 10000) {
 function cerrarControles() {
   clearTimeout(ocultarT);
   $('#controles').classList.remove('abierto');
+  if (Ficha.abierta()) return; // el foco está en la ficha
   enfocar(null);
   aExt({ park: true });
 }
 function accionVideo(a) {
+  if (Ficha.abierta()) {
+    if (a === 'ok') return activar(foco && foco.isConnected ? foco : Ficha.video);
+    mover(a);
+    return {};
+  }
   const abiertos = $('#controles').classList.contains('abierto') && foco;
   if (abiertos) {
     clearTimeout(ocultarT); ocultarT = setTimeout(cerrarControles, 10000);
@@ -781,11 +805,23 @@ function accionVideo(a) {
   if (a === 'down' || a === 'up') { abrirControles(); return {}; }
   return {};
 }
+// Fuera de pantalla completa (ficha.js): los datos del video y, debajo, los recomendados de YouTube
+Ficha.configurar(() => {
+  const v = viendo, fav = estado.canales[v.info.canalId];
+  return {
+    titulo: v.info.title || 'Video', etiquetas: [v.info.canal, ...(v.detalle || [])], texto: v.descripcion || '',
+    botones: Ficha.boton('f-canal', 'a-canal', '☰ Canal')
+      + (v.info.canalId ? Ficha.boton('f-fav', 'fav-video', fav ? '★ Favorito' : '☆ Canal favorito', { clase: fav ? 'marcado' : '' }) : ''),
+    filas: v.relacionados.length ? grilla('f-rel', 'Recomendados', v.relacionados.map((x) => tVideo(x, { k: 'r:' + x.id })).join(''), '') : '',
+  };
+});
 function enYouTube(id, t) {
   location.href = `https://www.youtube.com/watch?v=${encodeURIComponent(id)}${t > 5 ? '&t=' + Math.floor(t) + 's' : ''}`;
 }
 function hacerVideo(acc, el) {
   const v = viendo;
+  if (acc === 'f-completa') { aExt(pantallaCompleta(true)); return {}; }
+  if (acc === 'f-texto') { Ficha.alternarTexto(); return {}; }
   if (acc === 'siguiente-ya') { siguienteYa(); return {}; }
   if (acc === 'cancelar-siguiente') { cancelarSiguiente(); return {}; }
   if (!v) return {};
@@ -793,7 +829,7 @@ function hacerVideo(acc, el) {
   if (acc === 'cc') { cerrarControles(); return { media: 'cc' }; }
   if (acc === 'a-canal') { if (v.info.canalId) irSinHistorial('#/canal/' + v.info.canalId); else toast('Todavía no sé de qué canal es'); return {}; }
   if (acc === 'fav-video') {
-    alternarFavorito({ canalId: v.info.canalId, nombre: v.info.canal, avatar: v.info.avatar }).then(() => { pintarControles(); enfocar($('#controles [data-k="b:fav"]')); });
+    alternarFavorito({ canalId: v.info.canalId, nombre: v.info.canal, avatar: v.info.avatar }).then(() => { pintarControles(); if (!Ficha.abierta()) enfocar($('#controles [data-k="b:fav"]')); });
     return {};
   }
   if (acc === 'en-youtube') { guardarProgreso(); enYouTube(v.id, v.ultimo ? v.ultimo.t : 0); return {}; }
@@ -811,7 +847,7 @@ let menuDe = null, focoAntes = null;
 const menuAbierto = () => $('#menu').classList.contains('abierto');
 function abrirMenu() {
   let d = null;
-  if (viendo) d = { ...viendo.info, id: viendo.id, enVideo: true };
+  if (viendo && !(Ficha.abierta() && foco && foco.dataset.vid)) d = { ...viendo.info, id: viendo.id, enVideo: true };
   else if (foco && foco.isConnected && foco.dataset.vid) d = { ...(infoVideo.get(foco.dataset.vid) || { id: foco.dataset.vid }), el: foco };
   else if (foco && foco.isConnected && foco.dataset.canal) d = { canalId: foco.dataset.canal, canal: foco.dataset.nombre, avatar: foco.dataset.avatar, soloCanal: true, el: foco };
   if (!d) { toast('Elegí un video o un canal para ver sus opciones'); return {}; }
@@ -836,11 +872,12 @@ function abrirMenu() {
 function cerrarMenu(volver = true) {
   if (!menuAbierto()) return;
   $('#menu').classList.remove('abierto');
-  if (volver) enfocar(focoAntes && focoAntes.isConnected && !viendo ? focoAntes : null);
+  if (volver) enfocar(Ficha.abierta() ? (focoAntes && focoAntes.isConnected ? focoAntes : Ficha.video)
+    : focoAntes && focoAntes.isConnected && !viendo ? focoAntes : null);
   if (viendo) cerrarControles();
 }
 function refrescar(quitada) {
-  if (viendo) { pintarControles(); return; }
+  if (viendo) { pintarControles(); return; } // (y la ficha)
   const el = menuDe && menuDe.el;
   let k = el && el.dataset.k, fl = el && filaDe(el) && filaDe(el).dataset.fila;
   if (quitada && el) {
@@ -880,6 +917,7 @@ function salirDelVideo(cambiando = false) {
   $('#aviso').classList.remove('abierto');
   $('#controles').classList.remove('abierto');
   $('#reproductor').querySelectorAll('iframe').forEach((f) => f.remove());
+  Ficha.cerrar();
   if (cambiando) return;
   document.body.classList.remove('viendo');
   if (winFull) { winFull = false; aExt({ winFull: false }); }
@@ -944,7 +982,7 @@ function siguienteYa() {
 function cancelarSiguiente() {
   clearTimeout(siguienteT);
   $('#aviso').classList.remove('abierto');
-  enfocar(null);
+  enfocar(Ficha.abierta() ? Ficha.video : null);
 }
 
 // ---------- Arranque ----------

@@ -85,6 +85,7 @@ let foco = null;
 const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
 function capa() {
   if (menuAbierto()) return $('#menu');
+  if (viendo && Ficha.abierta()) return $('#ficha');
   if (viendo) return $('#controles').classList.contains('abierto') ? $('#controles') : null;
   return $('#app');
 }
@@ -107,7 +108,8 @@ function enfocar(el, { suave = true } = {}) {
     if (izq - pad < cont.scrollLeft) cont.scrollTo({ left: Math.max(0, izq - pad * 2), behavior: suave ? 'smooth' : 'auto' });
     else if (der + pad > cont.scrollLeft + cont.clientWidth) cont.scrollTo({ left: der + pad - cont.clientWidth, behavior: suave ? 'smooth' : 'auto' });
   }
-  if (viendo || (fila && fila.id === 'barra')) return;
+  if (viendo) { Ficha.mostrar(foco, suave); return; }
+  if (fila && fila.id === 'barra') return;
   // Vertical: que se vea la fila entera (con su título); en las grillas, la tarjeta
   const bloque = fila && !fila.hasAttribute('data-grilla') && fila.getBoundingClientRect().height < innerHeight * 0.7
     ? (fila.closest('.fila') || fila) : foco;
@@ -230,6 +232,7 @@ function accion(a) {
 function atras() {
   const a = document.activeElement;
   if (a && a.tagName === 'INPUT') { a.blur(); return {}; }
+  if (viendo && Ficha.subir()) return {};
   if (viendo && $('#controles').classList.contains('abierto')) { cerrarControles(); return {}; }
   if (viendo && viendo.trailer) { salirDelVideo(); return {}; } // el trailer no es una página: se cierra
   if (viendo) { if (pasos()) volver(); else irDeVideoAPeli(); return {}; }
@@ -328,6 +331,7 @@ async function render() {
   if (el) { scrollTo({ top: m.y }); enfocar(el, { suave: false }); } else { scrollTo({ top: 0 }); enfocar(inicial(), { suave: false }); }
 }
 function inicial() {
+  if (viendo) return Ficha.abierta() ? Ficha.video : null;
   return $('#pantalla [data-inicial]') || $('#pantalla [data-f]') || $('#barra [data-f]');
 }
 
@@ -408,6 +412,9 @@ async function pInicio(pant) {
 }
 let portadaN = Math.floor(Math.random() * 8);
 
+// El género (de los del menú) de una película
+const generoDe = (d) => Object.keys(GENEROS).find((k) => d.generos.some((x) => nombreGenero(k).toLowerCase() === x.toLowerCase()));
+
 async function pPelicula(pant, r) {
   const slug = r.p[1];
   const d = await apiC('pelicula', { slug });
@@ -416,7 +423,7 @@ async function pPelicula(pant, r) {
   const v = estado.viendo[slug];
   const vista = slug in estado.vistas;
   const seguir = v && v.t > 5 && !terminado(v.t, v.d);
-  const g = Object.keys(GENEROS).find((k) => d.generos.some((x) => nombreGenero(k).toLowerCase() === x.toLowerCase()));
+  const g = generoDe(d);
   const creditos = [d.director ? `Dirección: <b>${esc(d.director)}</b>` : '', d.elenco && d.elenco.length ? `Con: <b>${esc(d.elenco.join(', '))}</b>` : '']
     .filter(Boolean).join('<br>');
   pant.innerHTML = `<section class="detalle"><img class="fondo borroso" src="${esc(d.img)}" alt="">
@@ -437,7 +444,7 @@ async function pPelicula(pant, r) {
         <button class="boton ${vista ? 'marcado' : ''}" data-f data-k="a:vista" data-accion="vista" ${datosPeli(p)}>${vista ? '✓ Vista' : 'Marcar vista'}</button>
         ${d.trailer ? `<button class="boton" data-f data-k="a:trailer" data-accion="trailer" data-v="${esc(d.trailer)}">Trailer</button>` : ''}
         ${v ? `<button class="boton" data-f data-k="a:quitar" data-accion="quitar" data-slug="${esc(slug)}">Quitar de «Seguir viendo»</button>` : ''}
-      </div></div></section><div id="parecidas"></div>`;
+      </div></div></section>${fila('relacionadas', 'Te puede interesar', d.relacionadas.map((x) => tPeli(x)).join(''))}<div id="parecidas"></div>`;
   // Más del mismo género, debajo
   if (!g) return;
   const hash = location.hash;
@@ -583,8 +590,11 @@ let winFull = false;
 let ocultarT = 0, guardarT = 0;
 let vinoDe = '';     // página desde la que se abrió la película
 
+// Al salir, el video se achica y aparecen sus datos y qué más ver (ficha.js)
 function pantallaCompleta(on) {
+  if (!on && viendo && viendo.trailer) { salirDelVideo(); return {}; } // vuelve a la página de la película
   winFull = on;
+  if (on) Ficha.cerrar(); else if (viendo) { cerrarControles(); Ficha.abrir(); }
   return { winFull: on };
 }
 function elegirServidor(lista, preferido) {
@@ -621,7 +631,8 @@ async function verPelicula(slug) {
     const d = await apiC('pelicula', { slug });
     await listo();
     if (viendo !== v) return;
-    v.title = d.title; v.img = d.img; v.servidores = d.servidores;
+    v.title = d.title; v.img = d.img; v.servidores = d.servidores; v.datos = d;
+    Ficha.pintar();
     if (!d.servidores.length) throw new Error('Esta película no tiene servidores para ver.');
     const guardado = estado.viendo[slug];
     v.vistaAntes = slug in estado.vistas;
@@ -672,7 +683,7 @@ function cargarServidor(srv) {
     await sleep(6000);
     if (viendo === v && v.intento === intento && !v.arranco) {
       aExt({ autoplay: true });
-      if (conExtension) toast('Si no arranca: ↓ y elegí otro servidor');
+      if (conExtension && !Ficha.abierta()) toast('Si no arranca: ↓ y elegí otro servidor');
     }
   })();
 }
@@ -680,6 +691,7 @@ function cargarServidor(srv) {
 function pintarControles() {
   const v = viendo;
   if (!v) return;
+  Ficha.pintar();
   $('#c-titulo').textContent = v.trailer ? 'Trailer' : partir(v.title || v.slug)[0];
   $('#c-ayuda').textContent = 'Con el panel cerrado: ←/→ 10 s · OK pausa · ↑ o Atrás: cerrar este panel';
   const b = [];
@@ -693,6 +705,7 @@ function pintarControles() {
 }
 
 function abrirControles(conFoco = true, dura = 10000) {
+  if (Ficha.abierta()) return;
   $('#controles').classList.add('abierto');
   if (conFoco) enfocar($('#controles [data-inicial]') || $('#controles [data-f]'));
   else enfocar(null);
@@ -702,11 +715,17 @@ function abrirControles(conFoco = true, dura = 10000) {
 function cerrarControles() {
   clearTimeout(ocultarT);
   $('#controles').classList.remove('abierto');
+  if (Ficha.abierta()) return; // el foco está en la ficha
   enfocar(null);
   aExt({ park: true });
 }
 
 function accionVideo(a) {
+  if (Ficha.abierta()) {
+    if (a === 'ok') return activar(foco && foco.isConnected ? foco : Ficha.video);
+    mover(a);
+    return {};
+  }
   const abiertos = $('#controles').classList.contains('abierto') && foco;
   if (abiertos) {
     clearTimeout(ocultarT); ocultarT = setTimeout(cerrarControles, 10000);
@@ -723,6 +742,8 @@ function accionVideo(a) {
 
 function hacerVideo(acc, el) {
   const v = viendo;
+  if (acc === 'f-completa') { aExt(pantallaCompleta(true)); return {}; }
+  if (acc === 'f-texto') { Ficha.alternarTexto(); return {}; }
   if (!v) return {};
   if (acc === 'a-peli') { irDeVideoAPeli(); return {}; }
   if (acc === 'srv') {
@@ -733,6 +754,25 @@ function hacerVideo(acc, el) {
   }
   return {};
 }
+
+// Fuera de pantalla completa (ficha.js): la sinopsis, las que recomienda Cinecalidad y más del género
+Ficha.configurar(() => {
+  const v = viendo, d = v.datos;
+  if (!d) return { titulo: 'Cargando…', etiquetas: [], texto: '', botones: '', filas: '' };
+  const [titulo, anio] = partir(d.title);
+  const g = generoDe(d), ya = new Set([v.slug, ...d.relacionadas.map((x) => x.slug)]);
+  if (g && !v.delGenero) {
+    v.delGenero = [];
+    apiC('genero', { g, pagina: 1 }).then((c) => { v.delGenero = c.pelis.filter((x) => !ya.has(x.slug)); if (viendo === v) Ficha.pintar(); }).catch(() => {});
+  }
+  return {
+    titulo, texto: d.sinopsis, etiquetas: [anio, d.rating ? '★ ' + d.rating : '', ...d.generos.slice(0, 4)],
+    botones: bFav({ slug: v.slug, title: d.title, img: d.img }, 'f-fav') + Ficha.boton('f-info', 'a-peli', 'ℹ Información'),
+    filas: fila('f-rel', 'Te puede interesar', d.relacionadas.map((x) => tPeli(x)).join(''))
+      + (g ? fila('f-gen', 'Más de ' + esc(nombreGenero(g)), (v.delGenero || []).map((x) => tPeli(x)).join('')) : ''),
+  };
+});
+
 function irDeVideoAPeli() {
   const v = viendo;
   if (!v) return;
@@ -751,6 +791,7 @@ function salirDelVideo(cambiando = false) {
   clearTimeout(ocultarT); clearTimeout(guardarT); guardarT = 0;
   $('#controles').classList.remove('abierto');
   $('#reproductor').querySelectorAll('iframe').forEach((f) => f.remove());
+  Ficha.cerrar();
   if (cambiando) return; // otra película: sigue en pantalla completa
   document.body.classList.remove('viendo');
   if (winFull) { winFull = false; aExt({ winFull: false }); }
@@ -790,7 +831,7 @@ let focoAntes = null;
 const menuAbierto = () => $('#menu').classList.contains('abierto');
 function abrirMenu() {
   let d = null;
-  if (viendo && !viendo.trailer && viendo.title) d = { slug: viendo.slug, title: viendo.title, img: viendo.img, enVideo: true };
+  if (viendo && !viendo.trailer && viendo.title && !(Ficha.abierta() && foco && foco.dataset.title && foco.dataset.slug !== viendo.slug)) d = { slug: viendo.slug, title: viendo.title, img: viendo.img, enVideo: true };
   else if (foco && foco.isConnected && foco.dataset.slug && foco.dataset.title) d = { ...foco.dataset, el: foco };
   else if (ruta().nombre === 'peli' && $('#pantalla [data-accion="fav"]')) d = { ...$('#pantalla [data-accion="fav"]').dataset };
   if (!d) { toast('Elegí una película para ver sus opciones'); return {}; }
@@ -817,13 +858,14 @@ function abrirMenu() {
 function cerrarMenu(volverFoco = true) {
   if (!menuAbierto()) return;
   $('#menu').classList.remove('abierto');
-  if (volverFoco) enfocar(focoAntes && focoAntes.isConnected && !viendo ? focoAntes : null);
+  if (volverFoco) enfocar(Ficha.abierta() ? (focoAntes && focoAntes.isConnected ? focoAntes : Ficha.video)
+    : focoAntes && focoAntes.isConnected && !viendo ? focoAntes : null);
   if (viendo) cerrarControles(); // de vuelta al video, sin el panel
 }
 // Después de cambiar favoritos o «seguir viendo»: volver a dibujar la página, con el foco en la
 // misma tarjeta o, si desapareció de su fila, en la de al lado
 function refrescar(quitada) {
-  if (viendo) return;
+  if (viendo) { Ficha.pintar(); return; }
   const el = menuDe && menuDe.el;
   let k = el && el.dataset.k, fl = el && filaDe(el) && filaDe(el).dataset.fila;
   if (quitada && el) {
@@ -843,7 +885,7 @@ function hacerMenu(acc) {
   cerrarMenu(false);
   const fl = d.el && filaDe(d.el) && filaDe(d.el).dataset.fila;
   if (acc === 'm-ver') { irA('#/ver/' + encodeURIComponent(d.slug)); return {}; }
-  if (acc === 'm-info') { if (viendo) irDeVideoAPeli(); else irA('#/peli/' + encodeURIComponent(d.slug)); return {}; }
+  if (acc === 'm-info') { if (d.enVideo) irDeVideoAPeli(); else irA('#/peli/' + encodeURIComponent(d.slug)); return {}; }
   if (acc === 'm-fav') {
     const on = !(d.slug in estado.favoritos);
     guardar({ accion: 'favorito', slug: d.slug, on: on ? '1' : '0', title: d.title, img: d.img, url: d.url || '' }).then(() => {
@@ -854,7 +896,7 @@ function hacerMenu(acc) {
   }
   if (acc === 'm-vista' || acc === 'm-novista') {
     const on = acc === 'm-vista';
-    if (viendo) viendo.aMano = true; // en este video ya no se marca ni desmarca sola
+    if (viendo && d.enVideo) viendo.aMano = true; // en este video ya no se marca ni desmarca sola
     marcarVista(d, on).then(() => {
       toast(on ? 'Marcada como vista' : 'Marcada como no vista');
       refrescar(on && fl === 'seguir');

@@ -11,8 +11,8 @@
 
   const slugDe = (t) => t.dataset.serie || t.dataset.slug;
   // En la página de una serie, sus episodios no repiten la nota (ya está arriba)
-  const SEL = '#pantalla .tarjeta:is([data-serie], [data-slug])';
-  const lleva = (t) => !t.closest('[data-fila="eps"]');
+  const SEL = ':is(#pantalla, #f-filas) .tarjeta:is([data-serie], [data-slug])';
+  const lleva = (t) => !t.closest('[data-fila="eps"], [data-fila="f-eps"]');
 
   function poner(t, nota) {
     const img = t.querySelector('.img');
@@ -55,11 +55,12 @@
   }, { rootMargin: '300px' });
 
   const vistas = new WeakSet();
-  new MutationObserver(() => {
+  const obs = new MutationObserver(() => {
     document.querySelectorAll(SEL).forEach((t) => {
       if (vistas.has(t) || !lleva(t)) return;
       vistas.add(t);
       if (notas.has(slugDe(t))) poner(t, notas.get(slugDe(t))); else aLaVista.observe(t);
     });
-  }).observe(document.getElementById('pantalla'), { childList: true, subtree: true });
+  });
+  for (const id of ['pantalla', 'f-filas']) obs.observe(document.getElementById(id), { childList: true, subtree: true });
 })();
