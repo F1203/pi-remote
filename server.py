@@ -265,6 +265,7 @@ async def output(text):
 
 
 asleep = False
+screen_lock = asyncio.Lock()  # prender/habilitar la pantalla de a uno
 
 
 def send_to(targets, text):
@@ -294,14 +295,58 @@ async def go_to_sleep():
     send_all(json.dumps({"t": "sleep", "on": True}))
 
 
+async def list_outputs():
+    """Salidas reales (sin NOOP-1, la de mentira que labwc crea cuando no queda ninguna conectada)."""
+    try:
+        outs = json.loads(await output(["wlr-randr", "--json"]) or "[]")
+    except ValueError:
+        return []
+    return [o for o in outs if not o["name"].startswith("NOOP")]
+
+
+async def enable_output(o):
+    """Habilita una salida que labwc dejó deshabilitada. Pasa si la tele se apagó (o desenchufó) en
+    reposo: al volver, la salida está conectada pero sin modo, y `wlopm --on` no la prende."""
+    modes = o.get("modes", [])
+    best = next((md for md in modes if md.get("preferred")), modes[0] if modes else None)
+    mode = ["--mode", f"{best['width']}x{best['height']}@{best['refresh']:.6f}Hz"] if best else []
+    await run("wlr-randr", "--output", o["name"], "--on", *mode, "--pos", "0,0")
+    ok = any(x["name"] == o["name"] and x.get("enabled") for x in await list_outputs())
+    logging.info("salida %s deshabilitada: %s", o["name"], "habilitada" if ok else "no se pudo habilitar")
+
+
+def tv_without_signal():
+    """Mirada barata al kernel: ¿hay una pantalla conectada y ninguna recibiendo señal?"""
+    connected = [c for c in Path("/sys/class/drm").glob("card*-*/status")
+                 if c.read_text().strip() == "connected"]
+    return bool(connected) and all((c.parent / "enabled").read_text().strip() == "disabled"
+                                   for c in connected)
+
+
+async def watch_outputs():
+    """Si la pantalla se pidió prender cuando la tele todavía estaba apagada, la habilita cuando
+    aparece. En reposo no hace nada: ahí la prende wake()."""
+    while True:
+        await asyncio.sleep(3)
+        try:
+            if asleep or not tv_without_signal():
+                continue
+            async with screen_lock:
+                outs = await list_outputs()
+                if not asleep and outs and not any(o.get("enabled") for o in outs):
+                    await enable_output(outs[0])
+        except Exception as ex:  # no cortar la vigilancia por un error suelto
+            logging.warning("no pude revisar la pantalla: %s", ex)
+
+
 async def resync_outputs():
     """Vuelve a mandar la señal HDMI (modeset completo). Si la tele se apagó y se volvió a prender
     mientras la pantalla estaba en reposo, `wlopm --on` solo no alcanza: la Pi queda «prendida» pero
     la tele no recibe imagen. Cambiar a otro refresco de la misma resolución y volver lo arregla sin
     tocar las ventanas (mismo tamaño); si no hay otro refresco, se apaga y prende la salida."""
-    try:
-        outs = json.loads(await output(["wlr-randr", "--json"]) or "[]")
-    except ValueError:
+    outs = await list_outputs()
+    if outs and not any(o.get("enabled") for o in outs):
+        await enable_output(outs[0])
         return
     for o in outs:
         if not o.get("enabled"):
@@ -329,8 +374,9 @@ async def wake(force=False):
     global asleep
     if asleep or force:
         asleep = False
-        await run("wlopm", "--on", "*")
-        await resync_outputs()
+        async with screen_lock:
+            await run("wlopm", "--on", "*")
+            await resync_outputs()
         send_all(json.dumps({"t": "sleep", "on": False}))
 
 
@@ -628,6 +674,7 @@ async def main():
         print(f"Pi Remote en http://{local_ips()}:{PORT}  o  http://{socket.gethostname()}.local:{PORT}",
               flush=True)
         asyncio.create_task(keep_extension_alive())
+        asyncio.create_task(watch_outputs())
         asyncio.create_task(start_ble())
         await server.serve_forever()
 
