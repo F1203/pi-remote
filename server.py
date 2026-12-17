@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import logging.handlers
 import re
 import socket
 import time
@@ -265,6 +266,8 @@ async def output(text):
 
 
 asleep = False
+screen_log = logging.getLogger("pantalla")  # también a un archivo: el log del sistema se borra al reiniciar
+SCREEN_LOG_FILE = Path.home() / ".local/state/pi-remote/pantalla.log"
 screen_lock = asyncio.Lock()  # prender/habilitar la pantalla de a uno
 
 
@@ -290,6 +293,7 @@ async def go_to_sleep():
     for name in re.findall(r"org\.mpris\.MediaPlayer2\.[\w.\-]+", names):
         await output(["gdbus", "call", "--session", "--dest", name, "--object-path",
                       "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player.Pause"])
+    screen_log.info("reposo: apagando la pantalla")
     await run("wlopm", "--off", "*")
     asleep = True
     send_all(json.dumps({"t": "sleep", "on": True}))
@@ -312,7 +316,7 @@ async def enable_output(o):
     mode = ["--mode", f"{best['width']}x{best['height']}@{best['refresh']:.6f}Hz"] if best else []
     await run("wlr-randr", "--output", o["name"], "--on", *mode, "--pos", "0,0")
     ok = any(x["name"] == o["name"] and x.get("enabled") for x in await list_outputs())
-    logging.info("salida %s deshabilitada: %s", o["name"], "habilitada" if ok else "no se pudo habilitar")
+    screen_log.info("salida %s deshabilitada: %s", o["name"], "habilitada" if ok else "no se pudo habilitar")
 
 
 def tv_without_signal():
@@ -323,12 +327,23 @@ def tv_without_signal():
                                    for c in connected)
 
 
+def kernel_screen_state():
+    return ", ".join(f"{c.name.split('-', 1)[1]} {(c / 'status').read_text().strip()}/"
+                     f"{(c / 'enabled').read_text().strip()}"
+                     for c in sorted(Path("/sys/class/drm").glob("card*-HDMI*")))
+
+
 async def watch_outputs():
     """Si la pantalla se pidió prender cuando la tele todavía estaba apagada, la habilita cuando
     aparece. En reposo no hace nada: ahí la prende wake()."""
+    last = None
     while True:
         await asyncio.sleep(3)
         try:
+            state = kernel_screen_state()
+            if state != last:
+                screen_log.info("kernel: %s (reposo: %s)", state, asleep)
+                last = state
             if asleep or not tv_without_signal():
                 continue
             async with screen_lock:
@@ -365,7 +380,7 @@ async def resync_outputs():
         else:
             await run("wlr-randr", "--output", name, "--off")
             await run("wlr-randr", "--output", name, "--on", "--mode", fmt(cur))
-        logging.info("señal de %s reenviada (%s)", name, fmt(cur))
+        screen_log.info("señal de %s reenviada (%s)", name, fmt(cur))
 
 
 async def wake(force=False):
@@ -374,9 +389,12 @@ async def wake(force=False):
     global asleep
     if asleep or force:
         asleep = False
+        screen_log.info("prendiendo la pantalla; kernel: %s", kernel_screen_state())
         async with screen_lock:
             await run("wlopm", "--on", "*")
             await resync_outputs()
+        screen_log.info("después de prender; kernel: %s; salidas: %s", kernel_screen_state(),
+                        [(o["name"], o.get("enabled")) for o in await list_outputs()])
         send_all(json.dumps({"t": "sleep", "on": False}))
 
 
@@ -669,6 +687,11 @@ async def wake_for_pairing():
 async def main():
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("websockets").setLevel(logging.WARNING)
+    SCREEN_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fh = logging.handlers.RotatingFileHandler(SCREEN_LOG_FILE, maxBytes=200_000, backupCount=1, encoding="utf-8")
+    fh.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    screen_log.addHandler(fh)
+    screen_log.info("--- servidor iniciado")
     async with serve(handle, "0.0.0.0", PORT, process_request=process_request,
                      ping_interval=10, compression=None) as server:
         print(f"Pi Remote en http://{local_ips()}:{PORT}  o  http://{socket.gethostname()}.local:{PORT}",

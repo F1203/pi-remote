@@ -1,0 +1,25 @@
+#!/bin/sh
+# La Pi trata al HDMI 0 como siempre conectado, aunque la tele se apague.
+# Sin esto, si la tele se apaga en reposo, al volver el escritorio (labwc/libliftoff) no logra
+# prender la salida («Swapchain for output 'HDMI-A-1' failed test») y queda sin señal.
+# Corre como root antes del escritorio. Instalar: ver README.
+set -u
+GUARDADO=/var/lib/tele-edid.bin
+for con in /sys/class/drm/card*-HDMI-A-1; do break; done
+[ -e "$con/status" ] || { echo "no encuentro el HDMI 0"; exit 1; }
+
+# Guardar los datos de la tele (EDID: resoluciones) si está prendida
+if [ "$(cat "$con/status")" = connected ] && [ "$(wc -c < "$con/edid")" -ge 128 ]; then
+  cat "$con/edid" > "$GUARDADO.nuevo" && mv "$GUARDADO.nuevo" "$GUARDADO"
+fi
+# Nunca se vio una tele: sin sus datos, forzar la conexión daría una resolución mala
+[ -s "$GUARDADO" ] || { echo "sin datos de la tele todavía"; exit 0; }
+
+echo 1 > /sys/module/vc4/parameters/force_hotplug  # bit 0 = HDMI 0
+if [ "$(cat "$con/status")" != connected ]; then   # arrancó con la tele apagada
+  for dbg in /sys/kernel/debug/dri/*/HDMI-A-1/edid_override; do
+    [ -e "$dbg" ] && cat "$GUARDADO" > "$dbg" && break
+  done
+  echo detect > "$con/status"
+fi
+echo "HDMI 0 siempre conectado (estado: $(cat "$con/status"))"

@@ -1,0 +1,13 @@
+[Unit]
+Description=Tratar la tele (HDMI 0) como siempre conectada
+After=sys-kernel-debug.mount local-fs.target
+Wants=sys-kernel-debug.mount
+Before=display-manager.service lightdm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/tele-siempre-conectada
+
+[Install]
+WantedBy=multi-user.target

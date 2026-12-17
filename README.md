@@ -211,3 +211,16 @@ mantener OK = opciones, misma base de estilos `../anime/estilo.css`).
   `pelis.json`. La extensión quita `x-frame-options` de los embeds (`rules.json`) para que se puedan
   abrir en un iframe desde la Pi.
 - Sin extensión también se maneja con un teclado (flechas, Enter, Escape).
+
+## La tele se queda sin señal después del reposo
+
+Si la tele se apaga durante el reposo, el escritorio no logra volver a prender la salida HDMI. Para
+evitarlo, un servicio del sistema hace que la Pi trate al HDMI 0 como siempre conectado:
+
+    sudo install -m 755 sistema/tele-siempre-conectada /usr/local/sbin/
+    sudo install -m 644 sistema/tele-siempre-conectada.service /etc/systemd/system/
+    sudo systemctl daemon-reload && sudo systemctl enable --now tele-siempre-conectada
+
+Los datos de la tele se guardan en `/var/lib/tele-edid.bin` y se actualizan al arrancar con ella
+prendida. El registro de la pantalla (sobrevive a los reinicios) está en
+`~/.local/state/pi-remote/pantalla.log`.
