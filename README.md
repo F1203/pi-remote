@@ -227,6 +227,9 @@ mantener OK = opciones, misma base de estilos `../anime/estilo.css`).
   En Doodstream no se da play solo (pide un captcha): se resuelve y se le da play con el trackpad. ↓ abre el
   panel para cambiar de servidor; el último elegido se recuerda. ←/→ ±10 s, OK pausa. Atrás sale
   del video.
+- **Filtros en Géneros** (en la pantalla de géneros y dentro de cada uno, también en «Todos los géneros»): solo
+  destacadas, puntuación (★ 6, 7 u 8 o más) y 4K. Se combinan y se mantienen mientras la app esté abierta. La puntuación no está
+  en los listados: se busca película por película (la primera vez tarda) y queda en `notas.json`.
 - **Seguir viendo:** guarda el segundo exacto (como el modo anime, con la extensión) y al volver sigue
   desde ahí. Cuando faltan 7 a 8 minutos (los créditos) la película queda **vista** (✓) y sale de la
   fila; también se marca o desmarca a mano, en su página o manteniendo OK.

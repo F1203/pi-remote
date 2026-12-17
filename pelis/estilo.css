@@ -42,3 +42,9 @@
 .titulo-pagina { margin: 1rem 3rem 0; font-size: 2rem; }
 .titulo-pagina small { font-size: 1.1rem; color: var(--suave); font-weight: 500; margin-left: 0.8rem; }
 .mas { color: var(--suave); padding: 0.5rem 3rem 2rem; font-size: 1.1rem; }
+
+/* Filtros de los géneros */
+.titulo-pagina + .filtro { margin-top: 0.8rem; }
+.filtro .chips { padding-top: 0.45rem; padding-bottom: 0.45rem; }
+.filtro > b { flex-basis: 10.5rem; }
+.mas .botones { margin-top: 0.8rem; }

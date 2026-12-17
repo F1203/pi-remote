@@ -168,7 +168,9 @@ function mover(dir) {
   const enVista = dest.els.filter((el) => { const r = el.getBoundingClientRect(); return r.right > 0 && r.left < innerWidth; });
   const recordado = memoFila.get(dest.k);
   let el;
-  if (recordado && enVista.includes(recordado) && filaDe(recordado) && !filaDe(recordado).hasAttribute('data-grilla')) el = recordado;
+  const activo = dest.els.find((x) => x.classList.contains('activo') && filaDe(x).classList.contains('chips'));
+  if (activo) el = activo; // en los filtros, el elegido
+  else if (recordado && enVista.includes(recordado) && filaDe(recordado) && !filaDe(recordado).hasAttribute('data-grilla')) el = recordado;
   else el = (enVista.length ? enVista : dest.els).reduce((best, x) => {
     const r = x.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - cx);
     return !best || d < best.d ? { x, d } : best;
@@ -492,10 +494,20 @@ async function pFavoritos(pant) {
     + Listas.filas({ vacias: true }) + (sv.length ? fila('seguir', 'Seguir viendo', sv.map(tSeguir).join('')) : '');
 }
 
+// Filtros de los géneros (como en Mi TV): se mantienen mientras se usa la app
+const filtros = { dest: 0, min: 0, k4: 0 };
+const FILTROS = [
+  ['dest', 'Mostrar', [[0, 'Todas'], [1, 'Solo destacadas']]],
+  ['min', 'Puntuación', [[0, 'Cualquiera'], [6, '★ 6 o más'], [7, '★ 7 o más'], [8, '★ 8 o más']]],
+  ['k4', 'Calidad', [[0, 'Cualquiera'], [1, '4K Ultra HD']]],
+];
+const barraFiltros = () => FILTROS.map(([clave, titulo, ops]) => `<div class="filtro"><b>${titulo}</b><div class="chips" data-fila="f-${clave}">${ops.map(([v, t]) =>
+  `<button class="chip ${filtros[clave] === v ? 'activo' : ''}" data-f data-k="f:${clave}:${v}" data-accion="filtro" data-clave="${clave}" data-v="${v}">${t}</button>`).join('')}</div></div>`).join('');
+
 async function pGeneros(pant) {
-  pant.innerHTML = '<h1 class="titulo-pagina">Géneros</h1><div class="generos" data-fila="gen" data-grilla>'
-    + Object.entries(GENEROS).map(([g, [n, c1, c2]]) =>
-      `<button class="genero" data-f data-k="g:${g}" data-ir="#/genero/${g}" style="--c1:${c1};--c2:${c2}">${esc(n)}</button>`).join('')
+  pant.innerHTML = '<h1 class="titulo-pagina">Géneros</h1>' + barraFiltros() + '<div class="generos" data-fila="gen" data-grilla>'
+    + [['todas', ['Todos los géneros', '#e5383b', '#6a040f']], ...Object.entries(GENEROS)].map(([g, [n, c1, c2]], i) =>
+      `<button class="genero" data-f ${i ? '' : 'data-inicial'} data-k="g:${g}" data-ir="#/genero/${g}" style="--c1:${c1};--c2:${c2}">${esc(n)}</button>`).join('')
     + '</div>';
 }
 
@@ -503,35 +515,59 @@ async function pGeneros(pant) {
 let generoCarga = null;
 async function pGenero(pant, r) {
   const g = r.p[1];
-  const c = await apiC('genero', { g, pagina: 1 });
-  generoCarga = { g, pagina: 1, fin: c.pelis.length < 15, cargando: false, vistos: new Set(c.pelis.map((p) => p.slug)) };
-  pant.innerHTML = `<h1 class="titulo-pagina">${esc(nombreGenero(g))}</h1>`
-    + (c.pelis.length ? grilla('gen-r', c.pelis.map((p) => tPeli(p)).join('')) + '<div class="mas" id="mas"></div>'
-      : '<div class="estado">No hay películas en este género.</div>');
+  pant.innerHTML = `<h1 class="titulo-pagina">${esc(g === 'todas' ? 'Todos los géneros' : nombreGenero(g))}</h1>${barraFiltros()}${grilla('gen-r', '')}<div class="mas" id="mas"></div>`;
+  const todo = cargarGenero(g);
+  // Alcanza con las primeras para poder moverse; al volver de una película, esperar a que esté la suya
+  await (memo.has(location.hash) ? todo : Promise.race([todo, generoCarga.primeras]));
+  const primera = $('#gen-r .tarjeta');
+  if (primera) primera.setAttribute('data-inicial', '');
 }
+function cargarGenero(g) {
+  generoCarga = { g, pagina: 0, fin: false, cargando: false, revisadas: 0, vistos: new Set() };
+  generoCarga.primeras = new Promise((ok) => { generoCarga.hayPrimeras = ok; });
+  $('#gen-r').innerHTML = '';
+  return masGenero();
+}
+// Al filtrar por puntuación cada página aporta poco: se sigue hasta juntar 12 (6 páginas como mucho de una vez)
 async function masGenero() {
   const gc = generoCarga;
   if (!gc || gc.fin || gc.cargando || !$('#gen-r')) return;
   gc.cargando = true;
-  $('#mas').textContent = 'Cargando más…';
+  $('#mas').textContent = gc.pagina ? 'Cargando más…' : filtros.min ? 'Buscando por puntuación…' : 'Cargando…';
+  const q = { g: gc.g, ...Object.fromEntries(Object.entries(filtros).filter(([, v]) => v)) };
   try {
-    const c = await apiC('genero', { g: gc.g, pagina: gc.pagina + 1 });
-    if (generoCarga !== gc || !$('#gen-r')) return;
-    gc.pagina++;
-    const nuevas = c.pelis.filter((p) => !gc.vistos.has(p.slug));
-    nuevas.forEach((p) => gc.vistos.add(p.slug));
-    if (!nuevas.length) gc.fin = true;
-    $('#gen-r').insertAdjacentHTML('beforeend', nuevas.map((p) => tPeli(p)).join(''));
-    $('#mas').textContent = '';
+    for (let n = 0, sumadas = 0; n < 6 && sumadas < 12 && !gc.fin; n++) {
+      const c = await apiC('genero', { ...q, pagina: gc.pagina + 1 });
+      if (generoCarga !== gc || !$('#gen-r')) return;
+      gc.pagina++; gc.fin = c.fin; gc.revisadas += c.vistas;
+      const nuevas = c.pelis.filter((p) => !gc.vistos.has(p.slug));
+      nuevas.forEach((p) => gc.vistos.add(p.slug));
+      sumadas += nuevas.length;
+      $('#gen-r').insertAdjacentHTML('beforeend', nuevas.map((p) => tPeli(p)).join(''));
+      if (nuevas.length) gc.hayPrimeras();
+      if (filtros.min) $('#mas').textContent = `Buscando por puntuación… ${gc.revisadas} revisadas`;
+    }
+    const hay = gc.vistos.size;
+    $('#mas').innerHTML = gc.fin ? (hay ? '' : 'No hay películas con estos filtros.')
+      : filtros.min ? `${hay ? `${hay} de las ${gc.revisadas} más nuevas.` : `Ninguna entre las ${gc.revisadas} más nuevas.`}
+        <div class="botones" data-fila="mas"><button class="boton" data-f data-k="mas" data-accion="mas-genero">Seguir buscando</button></div>` : '';
+    // Si el foco estaba en «Seguir buscando»: a la primera nueva o, si no hubo, al botón otra vez
+    if (gc.desdeBoton != null) enfocar($('#gen-r').children[gc.desdeBoton] || $('#mas [data-f]') || $('#gen-r').lastElementChild || $('#pantalla .chip.activo'));
   } catch (e) {
-    if ($('#mas')) $('#mas').textContent = e.message;
-  } finally { gc.cargando = false; }
+    if (generoCarga === gc && $('#mas')) $('#mas').textContent = e.message;
+  } finally { gc.cargando = false; gc.desdeBoton = null; }
 }
 setInterval(() => {
   if (ruta().nombre !== 'genero' || !foco || !$('#gen-r')) return;
   const items = [...$('#gen-r').children];
-  if (items.indexOf(foco) > items.length - 14) masGenero();
+  if (items.includes(foco) && items.indexOf(foco) > items.length - 14) masGenero();
 }, 700);
+function cambiarFiltro(el) {
+  if (filtros[el.dataset.clave] === +el.dataset.v) return;
+  filtros[el.dataset.clave] = +el.dataset.v;
+  el.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('activo', c === el));
+  if (ruta().nombre === 'genero') cargarGenero(ruta().p[1]);
+}
 
 // ---------- Acciones ----------
 // Zoom de las tarjetas (1 = chico, 3 = una tarjeta ocupa ~70% del alto). Se recuerda en esta tele
@@ -563,6 +599,8 @@ function hacer(acc, el) {
     });
     return {};
   }
+  if (acc === 'filtro') { cambiarFiltro(el); return {}; }
+  if (acc === 'mas-genero') { if (generoCarga && !generoCarga.cargando) { generoCarga.desdeBoton = $('#gen-r').children.length; masGenero(); } return {}; }
   if (acc === 'quitar') { guardar({ accion: 'quitar', slug: el.dataset.slug }).then(() => { toast('Quitada de «Seguir viendo»'); paginaActual = ''; render(); }); return {}; }
   if (acc === 'vista') {
     const on = !(el.dataset.slug in estado.vistas);

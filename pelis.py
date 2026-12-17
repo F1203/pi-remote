@@ -108,12 +108,32 @@ def cc_destacadas():
     return cc_genero("destacada")
 
 
-def cc_genero(genero, pagina=1):
-    url = f"{CC_HOST}/genero-peliculas/{genero}/"
+POR_PAGINA = 15  # películas por página en los listados del sitio
+
+
+def cc_genero(genero, pagina=1, destacadas=False, k4=False, minimo=0):
+    """Una página de un género («todas»: sin género). Las destacadas y las 4K las filtra el sitio; la
+    puntuación no está en los listados, así que se busca película por película (notas.py la recuerda)."""
+    partes = [g for g in (genero if genero != "todas" else "", "destacada" if destacadas else "") if g]
+    url = CC_HOST + "/" + (f"genero-peliculas/{'+'.join(partes)}/" if partes else "")
     if pagina > 1:
         url += f"page/{pagina}/"
-    html = _get(url, dura=900)
-    return {"pelis": _cc_tarjetas(html), "pagina": pagina}
+    if k4:
+        url += "?tag=4k-ultra-hd"
+    try:
+        pelis = _cc_tarjetas(_get(url, dura=900))
+    except urllib.error.HTTPError as ex:
+        if ex.code != 404 or pagina == 1:
+            raise
+        pelis = []  # después de la última página
+    fin = len(pelis) < POR_PAGINA
+    vistas = len(pelis)
+    if minimo:
+        slugs, puntajes = [p["slug"] for p in pelis], {}
+        for k in range(0, len(slugs), notas.POR_PEDIDO):
+            puntajes.update(notas.notas("pelis", slugs[k:k + notas.POR_PEDIDO], cc_nota))
+        pelis = [p for p in pelis if (puntajes.get(p["slug"]) or 0) >= minimo]
+    return {"pelis": pelis, "pagina": pagina, "fin": fin, "vistas": vistas}
 
 
 def cc_buscar(q, pagina=1):
@@ -351,7 +371,8 @@ def api(ruta, query):
         if ruta == "buscar":
             return 200, cc_buscar(q.get("q", ""), int(q.get("pagina", 1)))
         if ruta == "genero":
-            return 200, cc_genero(q["g"], int(q.get("pagina", 1)))
+            return 200, cc_genero(q["g"], int(q.get("pagina", 1)), q.get("dest") == "1",
+                                  q.get("k4") == "1", float(q.get("min", 0)))
         if ruta == "pelicula":
             return 200, cc_pelicula(q["slug"])
         if ruta == "notas":
