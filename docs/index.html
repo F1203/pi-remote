@@ -270,6 +270,7 @@
   function onMsg(m) {
     if (m.t === 'hb') return;
     if (m.mtu) bleChunk = Math.max(20, Math.min(m.mtu - 3, 509));
+    if (m.t === 'seekres' && m.ok && m.w) wheel.onPos(m);
     if (m.t === 'clickres') onClickResult(m);
     else if (m.t === 'seekres' && !m.ok && m.w && Date.now() - wheelFail < 3000) { /* la rueda: avisar una sola vez */ }
     else if (m.t === 'seekres' && !m.ok) { if (m.w) wheelFail = Date.now(); showTip($(body.classList.contains('watch') ? 'vidseek' : 'tvseek'), 'No encontré ningún video reproduciéndose'); vibrate(60); }
@@ -713,14 +714,16 @@
   tap($('tvkb'), () => (body.classList.contains('kb') ? closeKb() : openKb()));
   // Rueda: con un video abierto, girar el dedo sobre la cruceta mueve la barra de reproducción
   // (horario adelanta, antihorario atrasa; una vuelta = 60 s, más rápido si se gira rápido).
-  // Una vibración cortita por cada segundo; en el OK se ve cuánto va.
-  const wheel = { on: false };
+  // Una vibración cortita por cada segundo; en el OK se ve en qué minuto está el video.
+  const wheel = { on: false, onPos() {} };
   const arrowStops = [];
   (() => {
     const pad = $('dpad'), okBtn = pad.querySelector('[data-nav=ok]');
     const DEG = 6;      // grados por segundo de video
     const START = 35;   // grados de giro para que cuente como rueda y no como toque
     let last = null, acc = 0, total = 0, pend = 0, lastT = 0, lastBuzz = 0, flushT = 0, okT = 0;
+    // sum: todo lo girado (no vuelve a 0). base: última respuesta del video, { pos, dur, n: sum de ese momento }
+    let sum = 0, base = null, shown = false;
     const where = (t) => {
       const r = pad.getBoundingClientRect();
       const x = t.clientX - (r.left + r.width / 2), y = t.clientY - (r.top + r.height / 2);
@@ -728,8 +731,20 @@
     };
     const flush = () => {
       clearTimeout(flushT); flushT = 0;
-      if (pend) { send({ t: 'seek', s: pend, w: 1 }); pend = 0; }
+      if (pend) { send({ t: 'seek', s: pend, w: 1, n: sum }); pend = 0; }
     };
+    const clock = (s) => {
+      const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(Math.floor(s % 60)).padStart(2, '0');
+      return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+    };
+    // Última posición conocida + lo girado desde entonces, para que siga al dedo sin esperar la respuesta
+    const show = () => {
+      if (!shown || !base) return;
+      const n = Math.trunc(total);
+      okBtn.textContent = base.dur ? clock(Math.max(0, Math.min(base.pos + sum - base.n, base.dur)))
+        : (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + ' s'; // fuera de Brave no se sabe el minuto
+    };
+    wheel.onPos = (m) => { base = { pos: m.pos, dur: m.dur, n: m.n || 0 }; show(); };
     pad.addEventListener('touchstart', (ev) => {
       last = ev.touches.length === 1 ? where(ev.touches[0]) : null;
       acc = 0; total = 0; pend = 0; wheel.on = false; lastT = performance.now();
@@ -748,6 +763,8 @@
         wheel.on = true; // es la rueda: las flechas no hacen lo suyo
         arrowStops.forEach((f) => f());
         clearTimeout(okT);
+        base = null; shown = true;
+        send({ t: 'seek', s: 0, w: 1, n: sum }); // preguntar en qué minuto está
         vibrate(15);
         return;
       }
@@ -756,17 +773,16 @@
       total += da / DEG * k;
       const crossed = Math.trunc(total) - Math.trunc(prev);
       if (!crossed) return;
-      pend += crossed;
+      pend += crossed; sum += crossed;
       if (now - lastBuzz > 30) { vibrate(4); lastBuzz = now; }
-      const n = Math.trunc(total);
-      okBtn.textContent = (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + ' s';
+      show();
       if (!flushT) flushT = setTimeout(flush, 120);
     }, { passive: true });
     const end = () => {
       if (!wheel.on) return;
       flush();
       wheel.on = false;
-      clearTimeout(okT); okT = setTimeout(() => { okBtn.textContent = 'OK'; }, 900);
+      clearTimeout(okT); okT = setTimeout(() => { shown = false; okBtn.textContent = 'OK'; }, 1200);
     };
     pad.addEventListener('touchend', (ev) => { if (!ev.touches.length) end(); });
     pad.addEventListener('touchcancel', end);

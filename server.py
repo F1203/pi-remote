@@ -451,10 +451,12 @@ async def ask_extension(msg):
 
 
 async def seek(seconds):
-    """Adelanta el video: primero en la pestaña activa de Brave (vía extensión), si no por MPRIS."""
-    if await ask_extension({"t": "seek", "s": seconds}):
-        return True
-    return await mpris_seek(seconds)
+    """Adelanta el video: primero en la pestaña activa de Brave (vía extensión), si no por MPRIS.
+    Devuelve la respuesta para el celular; la extensión agrega dónde quedó (pos) y cuánto dura (dur)."""
+    res = await ask_extension({"t": "seek", "s": seconds})
+    if res:
+        return {"ok": True, **{k: round(res[k], 1) for k in ("pos", "dur") if k in res}}
+    return {"ok": await mpris_seek(seconds)}
 
 
 # Modo tele: si la extensión no responde, al menos teclas parecidas
@@ -620,8 +622,9 @@ async def dispatch(m, client):
             await run("wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", level)
         await send_volume(client)
     elif t == "seek":
-        ok = await seek(float(m.get("s", 85)))
-        await client.send(json.dumps({"t": "seekres", "ok": ok, "w": bool(m.get("w"))}))
+        res = await seek(float(m.get("s", 85)))
+        # w = viene de la rueda; n = cuánto llevaba girado al mandarlo (vuelve igual)
+        await client.send(json.dumps({"t": "seekres", **res, "w": bool(m.get("w")), "n": m.get("n", 0)}))
     elif t == "nav":  # modo tele: up/down/left/right/ok/back/home/search
         a = str(m.get("a", ""))
         if a in NAV_ACTIONS:

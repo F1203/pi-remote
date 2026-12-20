@@ -76,7 +76,7 @@ function seekVideo(seconds) {
     || videos.filter((x) => x.readyState > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
   if (!v) return false;
   const end = Number.isFinite(v.duration) ? v.duration - 0.5 : Infinity;
-  v.currentTime = Math.max(0, Math.min(v.currentTime + seconds, end));
+  if (seconds) v.currentTime = Math.max(0, Math.min(v.currentTime + seconds, end)); // 0: solo decir dónde va
   return { t: v.currentTime, d: Number.isFinite(v.duration) ? v.duration : 0 };
 }
 const clock = (s) => {
@@ -207,7 +207,7 @@ async function seekActiveTab(seconds) {
   if (!r) return false;
   // En la tele: dónde quedó (sirve para la rueda del celular)
   if (r.d) chrome.tabs.sendMessage(tab.id, { toast: `${clock(r.t)} / ${clock(r.d)}` }, { frameId: 0 }).catch(() => {});
-  return true;
+  return r;
 }
 
 // Modo tele: pasa la flecha / OK / atrás / inicio / buscar a la página de la pestaña activa (tv.js)
@@ -312,9 +312,9 @@ function connect() {
       return;
     }
     if (m.t !== 'seek') return;
-    let ok = false;
-    try { ok = await seekActiveTab(m.s); } catch {}
-    ws.send(JSON.stringify({ t: 'seekres', id: m.id, ok }));
+    let r = false;
+    try { r = await seekActiveTab(m.s); } catch {}
+    ws.send(JSON.stringify({ t: 'seekres', id: m.id, ok: !!r, ...(r && r.d ? { pos: r.t, dur: r.d } : {}) }));
   };
   ws.onclose = () => { ws = null; setTimeout(connect, 3000); };
 }
