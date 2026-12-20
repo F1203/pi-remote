@@ -131,6 +131,7 @@ function mover(dir) {
   const items = focables();
   if (!items.length) return false;
   if (!foco || !items.includes(foco)) { enfocar(inicial() || items[0]); return true; }
+  if (Ficha.correrTexto(dir)) return true;
   const barra = $('#barra');
   const enBarra = barra.contains(foco);
   if (enBarra && dir === 'down') {
@@ -234,6 +235,7 @@ function accion(a) {
 function atras() {
   const a = document.activeElement;
   if (a && a.tagName === 'INPUT') { a.blur(); return {}; }
+  if (Ficha.cerrarTexto()) return {};
   if (viendo && Ficha.subir()) return {};
   if (viendo && $('#controles').classList.contains('abierto')) { cerrarControles(); return {}; }
   if (viendo && viendo.trailer) { salirDelVideo(); return {}; } // el trailer no es una página: se cierra
@@ -405,6 +407,11 @@ async function pInicio(pant) {
   html += Listas.filas();
   html += '<div id="mas-filas"></div>';
   pant.innerHTML = html;
+  // Cinecalidad corta la sinopsis de los listados («…»): pedir la entera para la portada
+  const pSin = $('.hero p', pant);
+  if (h && /(\.\.\.|…)$/.test(h.sinopsis)) {
+    apiC('pelicula', { slug: h.slug }).then((c) => { if (c.sinopsis && pSin.isConnected) pSin.textContent = c.sinopsis; }).catch(() => {});
+  }
   // Más filas, por género, sin esperar (si fallan, no se muestran)
   const mas = ['accion', 'comedia', 'terror', 'animacion', 'suspenso', 'ciencia-ficcion', 'drama', 'romance'];
   const hash = location.hash;

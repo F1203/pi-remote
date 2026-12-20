@@ -78,7 +78,41 @@ const Ficha = (() => {
     enfocar(video);
     return true;
   }
-  function alternarTexto() { textoAbierto = !textoAbierto; pintar(); }
 
-  return { configurar: (fn) => { datos = fn; }, abierta: () => abierta, video, boton, pintar, abrir, cerrar, mostrar, subir, alternarTexto };
+  // ----- Sinopsis largas: las de la ficha y las de las páginas (portada, detalle, canal de YouTube) -----
+  // Las que no entran se pueden elegir con la cruceta; OK las abre enteras y OK o Atrás las achica
+  const pantalla = document.getElementById('pantalla');
+  new MutationObserver(() => {
+    pantalla.querySelectorAll('.hero p, .detalle .sinopsis, .canal-cab p').forEach((p) => {
+      if (p.dataset.k || p.scrollHeight <= p.clientHeight + 4) return;
+      Object.assign(p.dataset, { f: '', k: 'sinopsis', fila: 'sinopsis', accion: 'f-texto' });
+    });
+  }).observe(pantalla, { childList: true, subtree: true });
+
+  const techo = () => (abierta ? 0 : document.getElementById('barra').offsetHeight) + 20;
+  const correr = (top) => (abierta ? rep : window).scrollBy({ top, behavior: 'smooth' });
+  const enTexto = () => !!foco && foco.isConnected && foco.dataset.accion === 'f-texto' && foco.classList.contains('entero');
+  function alternarTexto() {
+    if (abierta) { textoAbierto = !textoAbierto; pintar(); return; }
+    if (!foco.classList.toggle('entero')) { enfocar(foco); return; }
+    const r = foco.getBoundingClientRect(), falta = r.bottom - innerHeight + 40;
+    if (falta > 0) correr(Math.min(falta, r.top - techo())); // que se lea desde el principio
+  }
+  // Atrás con el texto abierto: achicarlo
+  function cerrarTexto() {
+    if (!enTexto()) return false;
+    alternarTexto();
+    return true;
+  }
+  // ↑/↓ en un texto más alto que la pantalla: primero se corre el texto
+  function correrTexto(dir) {
+    if (!enTexto() || (dir !== 'up' && dir !== 'down')) return false;
+    const r = foco.getBoundingClientRect();
+    const falta = dir === 'down' ? r.bottom - innerHeight + 20 : techo() - r.top;
+    if (falta < 5) return false;
+    correr(Math.min(falta + 20, innerHeight * 0.5) * (dir === 'down' ? 1 : -1));
+    return true;
+  }
+
+  return { configurar: (fn) => { datos = fn; }, abierta: () => abierta, video, boton, pintar, abrir, cerrar, mostrar, subir, alternarTexto, cerrarTexto, correrTexto };
 })();

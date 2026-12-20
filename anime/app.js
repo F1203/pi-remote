@@ -124,6 +124,7 @@ function mover(dir) {
   const items = focables();
   if (!items.length) return false;
   if (!foco || !items.includes(foco)) { enfocar(inicial() || items[0]); return true; }
+  if (Ficha.correrTexto(dir)) return true;
   const barra = $('#barra');
   const enBarra = barra.contains(foco);
   if (enBarra && dir === 'down') {
@@ -229,6 +230,7 @@ function atras() {
   const a = document.activeElement;
   if (a && a.tagName === 'INPUT') { a.blur(); return {}; }
   if ($('#aviso').classList.contains('abierto')) { cancelarSiguiente(); return {}; }
+  if (Ficha.cerrarTexto()) return {};
   if (viendo && Ficha.subir()) return {};
   if (viendo && $('#controles').classList.contains('abierto')) { cerrarControles(); return {}; }
   if (viendo) { if (pasos()) volver(); else irDeVideoASerie(); return {}; }

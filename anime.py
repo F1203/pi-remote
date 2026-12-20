@@ -84,7 +84,7 @@ def _datos(ruta, query=None, dura=600):
 def _serie_corta(m):
     cat = m.get("category") or {}
     return {"id": m.get("id"), "slug": m.get("slug"), "title": m.get("title"),
-            "cat": cat.get("name"), "synopsis": (m.get("synopsis") or "")[:400]}
+            "cat": cat.get("name"), "synopsis": m.get("synopsis") or ""}
 
 
 def inicio():

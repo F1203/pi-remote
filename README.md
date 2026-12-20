@@ -123,6 +123,9 @@ Cinecalidad y más del mismo género; en anime, los episodios, los relacionados 
 OK sobre el video (o **Completa** otra vez) vuelve a pantalla completa; **Atrás** sube al video y, si ya está
 arriba, sale. Es común a los tres modos: `anime/ficha.js`.
 
+**Sinopsis completa:** cuando el texto no entra (en la portada, en el detalle de una serie o película, en un canal
+de YouTube o con el video achicado) se puede elegir con la cruceta: **OK** lo abre entero y **OK** o **Atrás** lo achica.
+
 ## Modo anime
 
 Una pantalla propia, estilo Smart TV, con el contenido de animeav1.com: `http://<pi>:8080/anime/`.

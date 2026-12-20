@@ -84,7 +84,7 @@ def _cc_tarjetas(html):
         slug = url.rstrip("/").rsplit("/", 1)[-1]
         pelis.append({
             "slug": slug, "url": url, "title": titulo, "img": img, "img_grande": _img_grande(img),
-            "sinopsis": sinopsis[:300], "generos": [g for g in generos if g.lower() != "destacada"],
+            "sinopsis": sinopsis, "generos": [g for g in generos if g.lower() != "destacada"],
             "destacada": any(g.lower() == "destacada" for g in generos), "sitio": "cinecalidad",
         })
     return pelis

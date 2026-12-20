@@ -90,6 +90,13 @@ html[data-zoom="2"] #barra .reloj, html[data-zoom="3"] #barra .reloj { margin-le
 .boton.principal { background: var(--acento); }
 .boton.marcado { color: var(--ok); }
 
+/* Sinopsis que no entra: se elige con la cruceta y OK la abre entera (ficha.js) */
+[data-k=sinopsis] { border-radius: 0.2rem; }
+[data-k=sinopsis].foco { box-shadow: 0 0 0 0.5rem #262c3a, 0 0 0 0.7rem #fff, 0 0 1.6rem 0.8rem rgba(61, 124, 255, 0.7) !important; background: #262c3a; }
+[data-k=sinopsis].entero { display: block !important; white-space: pre-line; }
+.hero:has(p.entero) { height: auto; min-height: 31rem; }
+.hero.peli:has(p.entero) { min-height: 33rem; }
+
 /* ---------- Filas ---------- */
 .fila { margin: 1.6rem 0 0; }
 .fila h2 { margin: 0 3rem 0.2rem; font-size: 1.5rem; font-weight: 700; }
