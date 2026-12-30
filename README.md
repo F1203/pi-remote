@@ -205,7 +205,7 @@ modo anime (misma cruceta, mantener OK = opciones, misma base de estilos `../ani
   verdad (`ended`) pasa al siguiente en 10 s. Si el video no se deja ver fuera de YouTube (lo dice su
   página, `playableInEmbed`, o aparece la pantalla «no está disponible» del reproductor), se abre
   solo en youtube.com, en el mismo segundo.
-- **Seguir viendo:** desde los 30 s de video; sigue 3 s antes de donde quedó. Un video está visto
+- **Seguir viendo:** desde los 10 s de video (se guarda cada 5 s, al pausar, al saltar y al salir); sigue 3 s antes de donde quedó. Un video está visto
   si le falta el 5 % (entre 15 s y 1 min: la pantalla final) y sale de la lista.
 - **Cómo funciona:** la página le pide a la extensión cada página de YouTube (`{ytFetch}` → `tv.js`
   → `bg.js`, que la baja con las cookies de Brave y devuelve su `ytInitialData`). La página

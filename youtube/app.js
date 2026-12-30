@@ -17,17 +17,18 @@ const reloj2 = (t) => {
 const MINI = (id) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 const MINI2 = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
-async function api(ruta, q = {}) {
-  const r = await fetch('api/' + ruta + '?' + new URLSearchParams(q));
+async function api(ruta, q = {}, opciones = {}) {
+  const r = await fetch('api/' + ruta + '?' + new URLSearchParams(q), opciones);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
   return j;
 }
 
 let estado = { viendo: {}, canales: {} };
-async function guardar(q) {
-  try { const r = await api('guardar', q); if (r.estado) estado = r.estado; } catch (e) { console.warn(e); }
-}
+// De a uno y en orden, y también al cerrar la página (progreso.js, igual que anime y pelis)
+const guardados = Progreso.cola(api, (e) => { estado = e; });
+const { guardar } = guardados;
+guardados.alCerrar(() => guardarProgreso());
 
 // ---------- Páginas de YouTube (ytInitialData) ----------
 let conExtension = false;
@@ -415,6 +416,8 @@ async function render() {
   const pant = $('#pantalla');
   pant.innerHTML = '<div class="estado">Cargando…</div>';
   enfocar(null);
+  await guardados.listo(); // que «Seguir viendo» ya tenga el video del que se sale
+  if (paginaActual !== h) return;
   try {
     const pagina = { inicio: pInicio, subs: pSubs, canales: pCanales, canal: pCanal, buscar: pBuscar, historial: pHistorial, tarde: pTarde }[r.nombre] || pInicio;
     await pagina(pant, r);
@@ -702,7 +705,7 @@ function ver(id, t = 0) {
   const info = infoVideo.get(id) || { id, title: g ? g.title : '', canal: g ? g.canal : '', canalId: g ? g.canalId : '' };
   const v = viendo = { id, info, relacionados: [], ultimo: null, arranco: false, visto: false,
     cola: cola.includes(id) ? cola.slice() : [] };
-  v.desde = t || (g && g.t > 20 && !terminado(g.t, g.d) ? Math.max(0, Math.floor(g.t) - 3) : 0);
+  v.desde = t || (g && g.t >= 10 && !terminado(g.t, g.d) ? Math.max(0, Math.floor(g.t) - 3) : 0);
   if (!winFull) { winFull = true; aExt({ winFull: true }); }
   aExt({ watch: true });
   const f = document.createElement('iframe');
@@ -943,14 +946,17 @@ function progresoVideo(p) {
   if (p.d > 0 && p.t > 0 && !p.paused && !v.arranco) { v.arranco = true; $('#cargando').style.display = 'none'; }
   if (p.d > 0) v.ultimo = { t: p.t, d: p.d };
   if (!v.visto && terminado(p.t, p.d)) { v.visto = true; guardar({ accion: 'quitar', id: v.id }); }
-  if (!guardarT) guardarT = setTimeout(() => { guardarT = 0; guardarProgreso(); }, 15000);
+  if (p.ya) guardarProgreso(); // pausó o saltó: ahora mismo
+  else if (!guardarT) guardarT = setTimeout(() => { guardarT = 0; guardarProgreso(); }, 5000);
   if (p.ended) terminoVideo();
 }
 function guardarProgreso() {
   const v = viendo;
   if (!v || !v.ultimo || v.visto || v.info.vivo) return;
   const { t, d } = v.ultimo;
-  if (t < 30 || terminado(t, d)) return; // recién empezado o ya visto: no va a «seguir viendo»
+  if (t < 10 || terminado(t, d)) return; // recién empezado o ya visto: no va a «seguir viendo»
+  if (v.guardado === Math.round(t)) return; // en pausa: no escribir lo mismo una y otra vez
+  v.guardado = Math.round(t);
   guardar({ accion: 'progreso', id: v.id, title: v.info.title || '', canal: v.info.canal || '', canalId: v.info.canalId || '',
     t: Math.round(t), d: Math.round(d) });
 }
