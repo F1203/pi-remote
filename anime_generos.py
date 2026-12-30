@@ -1,4 +1,4 @@
-"""Series que tienen varios géneros a la vez («y»).
+"""Series que tienen varios géneros a la vez («y») y/o una calificación mínima (ver anime_notas.py).
 
 animeav1 solo sabe buscar las que tienen cualquiera de los elegidos («o»), y sus listados no dicen los
 géneros de cada serie. Acá se guarda qué series tiene cada género (anime-generos.json, se arma la
@@ -96,27 +96,55 @@ def series_de(leer, genero):
         return g["series"]
 
 
-class Cruce:
-    """Una búsqueda «y»: recorre el género con menos series, en el orden pedido, y deja pasar las que
-    están en los demás. Lee del sitio a medida que se piden páginas."""
+def _con_estado(leer, series, estado):
+    """Las que están en ese estado. En emisión y próximas son pocas; las demás están finalizadas."""
+    grupos = {}
+    for e in ("emision", "proximamente"):
+        d = leer([("status", e)])
+        grupos[e] = {}
+        _sumar(grupos[e], d)
+        for x in _paginas(leer, [("status", e)], 2, (d.get("pagination") or {}).get("totalPages", 1)):
+            _sumar(grupos[e], x)
+    if estado in grupos:
+        return {s: v for s, v in series.items() if s in grupos[estado]}
+    return {s: v for s, v in series.items() if not any(s in g for g in grupos.values())}
 
-    def __init__(self, leer, generos, filtros):
+
+class Cruce:
+    """Una búsqueda que el sitio no sabe hacer: varios géneros a la vez («y») y/o una calificación mínima.
+    Se sabe de antemano qué series son; el sitio se recorre (a medida que se piden páginas) para darlas en
+    el orden pedido."""
+
+    def __init__(self, leer, generos, filtros, puntuadas, cualquiera):
         self.lock = threading.Lock()
         self.vence = time.time() + 1800
         self.leer = leer
         indices = {g: series_de(leer, g) for g in generos}
-        self.base = min(generos, key=lambda g: len(indices[g]))
-        self.comunes = {s: v for s, v in indices[self.base].items() if all(s in i for i in indices.values())}
+        if cualquiera:  # el sitio sí sabe buscar las que tienen alguno
+            en_sitio = generos
+            series = {s: v for i in indices.values() for s, v in i.items()}
+        else:
+            en_sitio = [min(generos, key=lambda g: len(indices[g]))] if generos else []
+            series = {s: v for g in en_sitio for s, v in indices[g].items() if all(s in i for i in indices.values())}
+        if puntuadas is not None:  # vienen de mejor a peor
+            series = {s: v for s, v in puntuadas.items() if not generos or s in series}
         cat = filtros.get("category")
         if cat:
-            self.comunes = {s: v for s, v in self.comunes.items() if v[3] == cat}
-        self.con_estado = bool(filtros.get("status"))  # el índice no sabe el estado: lo filtra el sitio
-        self.query = [("genre", self.base), *filtros.items()]
+            series = {s: v for s, v in series.items() if v[3] == cat}
+        if filtros.get("status") and series:
+            series = _con_estado(leer, series, filtros["status"])
+        orden = filtros.get("order")
+        if orden == "title":
+            series = dict(sorted(series.items(), key=lambda x: (x[1][1] or "").casefold()))
+        elif orden == "latest_added":
+            series = dict(sorted(series.items(), key=lambda x: -int(x[1][0] or 0)))
+        self.comunes = series
+        self.query = [*(("genre", g) for g in en_sitio), *filtros.items()]
         self.hallados, self.vistos = [], set()
         self.leidas, self.fin = 0, not self.comunes
 
     def _avanzar(self):
-        for d in _paginas(self.leer, self.query, self.leidas + 1, self.leidas + 4):
+        for d in _paginas(self.leer, self.query, self.leidas + 1, self.leidas + A_LA_VEZ):
             self.leidas += 1
             for m in d.get("results") or []:
                 if m["slug"] in self.comunes and m["slug"] not in self.vistos:
@@ -125,33 +153,33 @@ class Cruce:
             if self.leidas >= (d.get("pagination") or {}).get("totalPages", 1):
                 self.fin = True
                 break
-        if not self.con_estado:
-            if len(self.vistos) >= len(self.comunes):
-                self.fin = True
-            elif self.fin:  # las que quedaron después del tope del sitio, al final
-                for s, (id_, titulo, cat, cat_slug) in self.comunes.items():
-                    if s not in self.vistos:
-                        self.hallados.append({"id": id_, "slug": s, "title": titulo, "category": {"name": cat, "slug": cat_slug}})
+        if len(self.vistos) >= len(self.comunes):
+            self.fin = True
+        elif self.fin:  # las que quedaron después del tope del sitio, al final
+            for s, v in self.comunes.items():
+                if s not in self.vistos:
+                    self.hallados.append({"id": v[0], "slug": s, "title": v[1], "category": {"name": v[2], "slug": v[3]}})
 
     def pagina(self, n):
         with self.lock:
             hasta = n * POR_PAGINA
-            while len(self.hallados) <= hasta and not self.fin:
+            while len(self.hallados) < min(hasta, len(self.comunes)) and not self.fin:
                 self._avanzar()
-            mas = len(self.hallados) > hasta
-            total = len(self.hallados) if self.fin else None if self.con_estado else len(self.comunes)
-            return {"results": self.hallados[hasta - POR_PAGINA:hasta], "page": n, "pages": n + 1 if mas else n, "total": total}
+            total = len(self.comunes)
+            return {"results": self.hallados[hasta - POR_PAGINA:hasta], "page": n,
+                    "pages": max(1, -(-total // POR_PAGINA)), "total": total}
 
 
-def buscar(leer, generos, filtros, pagina=1):
-    """Una página de las series que tienen todos los géneros. `leer(query)` trae una página del catálogo."""
-    clave = json.dumps([sorted(generos), sorted(filtros.items())])
+def buscar(leer, generos, filtros, pagina=1, minimo=0, puntuadas=None, cualquiera=False):
+    """Una página de las series que tienen todos los géneros (o cualquiera de ellos) y, si se pide una
+    calificación mínima, están en `puntuadas`. `leer(query)` trae una página del catálogo."""
+    clave = json.dumps([sorted(generos), sorted(filtros.items()), minimo, cualquiera])
     with _lock_busquedas:
         c = _busquedas.get(clave)
         for k in [k for k, v in _busquedas.items() if v.vence < time.time()]:
             del _busquedas[k]
     if not c or c.vence < time.time():
-        c = Cruce(leer, generos, filtros)
+        c = Cruce(leer, generos, filtros, puntuadas, cualquiera)
         with _lock_busquedas:
             _busquedas[clave] = c
     return c.pagina(pagina)

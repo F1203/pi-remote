@@ -13,6 +13,7 @@ import urllib.request
 from pathlib import Path
 
 import anime_generos
+import anime_notas
 import listas
 import notas
 
@@ -129,15 +130,30 @@ def episodio(slug, n):
                        for k, v in (d.get("embeds") or {}).items()}}
 
 
+def _catalogo(query):
+    return _datos("/catalogo", query, dura=0)
+
+
+def _nota_numero(slug):
+    """La nota que muestra la tarjeta (0 si no tiene)."""
+    r = notas.notas("anime", [slug], nota)
+    if slug not in r:
+        raise OSError(f"no se pudo leer la nota de {slug}")
+    return r[slug] or 0
+
+
 FILTROS = ("search", "genre", "category", "status", "order", "letter", "page")
 
 
 def catalogo(q):
     query = {k: q[k] for k in FILTROS if q.get(k)}
     generos = list(dict.fromkeys(g for g in query.pop("genre", "").split(",") if g))
-    if len(generos) > 1 and q.get("modo") != "o":  # las que tienen todos: el sitio no sabe, se cruzan acá
+    minimo = float(q.get("nota") or 0)
+    cualquiera = len(generos) > 1 and q.get("modo") == "o"
+    if minimo or (len(generos) > 1 and not cualquiera):  # el sitio no sabe: se cruzan acá
         pagina = max(1, int(query.pop("page", 1)))
-        c = anime_generos.buscar(lambda qq: _datos("/catalogo", qq, dura=0), generos, query, pagina)
+        puntuadas = anime_notas.series_de(_catalogo, _nota_numero, minimo) if minimo else None
+        c = anime_generos.buscar(_catalogo, generos, query, pagina, minimo, puntuadas, cualquiera)
         return {**c, "results": [_serie_corta(m) for m in c["results"]]}
     # Con varios géneros, el sitio trae las que tienen cualquiera de ellos
     d = _datos("/catalogo", [*query.items(), *(("genre", g) for g in generos)], dura=900)

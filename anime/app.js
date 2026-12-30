@@ -482,6 +482,8 @@ async function pSerie(pant, r) {
 const ORDENES = [['', 'Destacados'], ['popular', 'Populares'], ['score', 'Puntuación'], ['latest_added', 'Recientes'], ['title', 'A–Z']];
 const TIPOS = [['', 'Todos'], ['tv-anime', 'TV'], ['pelicula', 'Películas'], ['ova', 'OVA'], ['especial', 'Especiales'], ['ona', 'ONA']];
 const ESTADOS = [['', 'Todos'], ['emision', 'En emisión'], ['finalizado', 'Finalizados'], ['proximamente', 'Próximamente']];
+// Los mismos mínimos que MINIMOS en anime_notas.py
+const CALIFICACIONES = [['', 'Todas'], ...['9', '8.5', '8', '7.5', '7', '6'].map((n) => [n, `★ ${n} o más`])];
 const GENEROS = [['', 'Todos'], ...'accion:Acción aventura:Aventura ciencia-ficcion:Ciencia ficción comedia:Comedia deportes:Deportes drama:Drama fantasia:Fantasía misterio:Misterio recuentos-de-la-vida:Recuentos de la vida romance:Romance seinen:Seinen shoujo:Shoujo shounen:Shounen sobrenatural:Sobrenatural suspenso:Suspenso terror:Terror isekai:Isekai mecha:Mecha escolares:Escolares psicologico:Psicológico superpoderes:Superpoderes artes-marciales:Artes marciales historico:Histórico militar:Militar musica:Música gore:Gore harem:Harem ecchi:Ecchi josei:Josei mahou-shoujo:Mahou shoujo vampiros:Vampiros samurai:Samurái detectives:Detectives espacial:Espacial gourmet:Gourmet infantil:Infantil parodia:Parodia mitologia:Mitología'
   .split(' ').reduce((acc, x) => { if (x.includes(':')) acc.push(x.split(':')); else acc[acc.length - 1][1] += ' ' + x; return acc; }, [])];
 
@@ -489,7 +491,7 @@ const MODOS = [['', 'Todos los elegidos (y)'], ['o', 'Cualquiera de ellos (o)']]
 
 let catalogo = null; // {q, page, pages, cargando}
 // Los filtros se eligen de a uno; los géneros, varios: con «y» (todos a la vez) o con «o» (cualquiera)
-const filtrosDe = (r) => ({ order: r.q.order || '', category: r.q.category || '', status: r.q.status || '', genre: r.q.genre || '', modo: r.q.modo || '' });
+const filtrosDe = (r) => ({ order: r.q.order || '', category: r.q.category || '', status: r.q.status || '', nota: r.q.nota || '', genre: r.q.genre || '', modo: r.q.modo || '' });
 const elegido = (q, clave, v) => (clave === 'genre' && v ? q.genre.split(',').includes(v) : q[clave] === v);
 const enLista = (nombres, o) => new Intl.ListFormat('es', { type: o ? 'disjunction' : 'conjunction' }).format(nombres);
 async function pCatalogo(pant, r) {
@@ -497,7 +499,7 @@ async function pCatalogo(pant, r) {
   const filtro = (clave, titulo, ops) => `<div class="filtro" id="filtro-${clave}"><b>${titulo}</b><div class="chips" data-fila="f-${clave}">${ops.map(([v, t]) =>
     `<button class="chip ${clave === 'genre' && v ? 'multi' : ''}" data-f ${q[clave] === v && clave === 'order' ? 'data-inicial' : ''} data-k="f:${clave}:${v}" data-accion="filtro" data-clave="${clave}" data-v="${v}">${esc(t)}</button>`).join('')}</div></div>`;
   pant.innerHTML = filtro('order', 'Orden', ORDENES) + filtro('category', 'Tipo', TIPOS) + filtro('status', 'Estado', ESTADOS)
-    + filtro('genre', 'Género', GENEROS) + filtro('modo', 'Que tengan', MODOS)
+    + filtro('nota', 'Calificación', CALIFICACIONES) + filtro('genre', 'Género', GENEROS) + filtro('modo', 'Que tengan', MODOS)
     + `<section class="fila"><h2>Catálogo<small id="cat-n"></small></h2>
        <div class="grilla" data-fila="cat" data-grilla id="cat"></div></section>`;
   pintarFiltros(q);
@@ -518,8 +520,8 @@ async function cargarCatalogo(q) {
   const decir = (...t) => { $('#cat-n').textContent = [nombres, ...t].filter(Boolean).join(' · '); };
   $('#cat').innerHTML = '<div class="vacio">Buscando…</div>';
   decir();
-  // La primera vez que se cruza un género hay que leerlo entero
-  const aviso = setTimeout(() => { if (catalogo === cual && $('#cat')) $('#cat').innerHTML = '<div class="vacio">Buscando… La primera vez que se combina un género puede tardar hasta un minuto.</div>'; }, 4000);
+  // La primera vez que se cruza un género (o se filtra por calificación) hay que leerlo entero
+  const aviso = setTimeout(() => { if (catalogo === cual && $('#cat')) $('#cat').innerHTML = '<div class="vacio">Buscando… La primera vez puede tardar unos minutos.</div>'; }, 4000);
   try {
     const c = await apiC('catalogo', qq);
     if (catalogo !== cual || !$('#cat')) return;

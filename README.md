@@ -135,7 +135,7 @@ los accesos rápidos cambian a **Mi lista**, **Horario** y **Catálogo**.
 - **Inicio:** destacado, *Seguir viendo*, últimos episodios, mi lista, recién agregados, en emisión,
   populares y mejor puntuados. **Serie:** continuar / ver el episodio que toca, agregar a mi lista,
   episodios con captura (✓ = visto; en series largas, de a 50). **Catálogo:** filtros de orden, tipo,
-  estado y género (trae más al bajar); se pueden elegir varios géneros (ver abajo). **Horario:** lo que salió hoy, ayer y los días anteriores.
+  estado, calificación y género (trae más al bajar); se pueden elegir varios géneros (ver abajo). **Horario:** lo que salió hoy, ayer y los días anteriores.
   **Mi lista** (página y fila del inicio): las series en emisión agrupadas por el día de la semana
   en que salen, empezando por hoy, con una llave arriba de cada grupo que dice el día (sale del
   último episodio publicado según el horario); «Ep N · nuevo» si ese episodio no se vio. Aparte, al
@@ -145,6 +145,10 @@ los accesos rápidos cambian a **Mi lista**, **Horario** y **Catálogo**.
   *Todos los elegidos (y)* o *Cualquiera de ellos (o)*. animeav1 solo sabe hacer «o»; para «y», `anime_generos.py` guarda qué
   series tiene cada género en `anime-generos.json` (si falta, la primera vez tarda hasta un minuto; después se le suma
   lo nuevo cada 12 horas) y las cruza.
+- **Filtrar por calificación (Catálogo):** «★ 9 o más», 8.5, 8, 7.5, 7 o 6; se combina con los demás filtros y con
+  cualquier orden. animeav1 no sabe filtrar por nota: `anime_notas.py` lee el catálogo ordenado por puntuación, busca dónde
+  se corta cada mínimo y lo guarda en `anime-notas.json` (si falta, la primera vez tarda unos cuatro minutos; después se
+  actualiza solo, en segundo plano, cada 3 días). Una serie nueva puede tardar esos días en aparecer con el filtro.
 - **Mis listas** (en anime y en pelis, cada uno con las suyas): vienen «Viendo» y «Pendientes», y se
   crean otras. Mantener OK sobre un título → «☰ Listas…» lo pone o lo saca (también desde su página).
   En «Mis listas» de la barra están todas; al entrar a una se cambia el nombre, se sube o se borra. Las
