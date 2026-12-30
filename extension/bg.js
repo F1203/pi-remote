@@ -149,7 +149,51 @@ async function seekToTime(tabId, t) {
   }
 }
 
+// Se ejecuta en el mundo de la página (world MAIN) de cada frame: subtítulos del reproductor de
+// YouTube (el embed del modo YouTube) con su propia API, que no depende de que se vea el botón CC.
+// Devuelve null fuera de YouTube para que siga mediaCmd.
+async function ytCaptions() {
+  if (!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)) return null;
+  const p = document.getElementById('movie_player');
+  if (!p || typeof p.getOption !== 'function' || typeof p.setOption !== 'function') return null;
+  const get = (k) => { try { return p.getOption('captions', k); } catch { return null; } };
+  const btn = document.querySelector('.ytp-subtitles-button');
+  const cur = get('track');
+  const on = !!(cur && cur.languageCode) || (btn && btn.getAttribute('aria-pressed') === 'true');
+  if (on) {
+    try { p.setOption('captions', 'track', {}); } catch {}
+    try { p.unloadModule('captions'); } catch {}
+    return 'cc-off';
+  }
+  try { p.loadModule('captions'); } catch {}
+  let tracks = [];
+  for (let i = 0; i < 10 && !tracks.length; i++) {
+    tracks = get('tracklist') || [];
+    if (!tracks.length) await new Promise((r) => setTimeout(r, 200));
+  }
+  if (!tracks.length) {
+    // Sin lista de pistas: probar con el botón del reproductor, si está
+    if (btn && btn.style.display !== 'none') { btn.click(); return 'cc-on'; }
+    return 'cc-none';
+  }
+  const es = (t) => /^es/i.test(t.languageCode || '');
+  const elegida = tracks.find((t) => es(t) && t.kind !== 'asr') || tracks.find(es) || tracks[0];
+  try { p.setOption('captions', 'track', { languageCode: elegida.languageCode }); } catch {}
+  return 'cc-on';
+}
+
 async function runMedia(tabId, cmd, s) {
+  if (cmd === 'cc') {
+    const yt = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true }, func: ytCaptions, world: 'MAIN',
+    }).catch(() => []);
+    const r = (yt.find((x) => x.result) || {}).result;
+    if (r) {
+      const text = { 'cc-on': 'Subtítulos: sí', 'cc-off': 'Subtítulos: no', 'cc-none': 'Este video no tiene subtítulos' }[r];
+      chrome.tabs.sendMessage(tabId, { toast: text }, { frameId: 0 }).catch(() => {});
+      return { ok: true };
+    }
+  }
   const results = await chrome.scripting.executeScript({
     target: { tabId, allFrames: true }, func: mediaCmd, args: [cmd, s || 0],
   });
