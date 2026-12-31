@@ -37,6 +37,10 @@ derecha (o arriba) sube y a la izquierda (o abajo) baja; se puede seguir fuera d
 Cada estría es un 2 % y una vibración cortita; en 0 % y 100 % vibra más fuerte y se traba (en iPhone no
 vibra: Safari no lo permite). Mensaje: `{t: "vol", v: 45}`; el servidor contesta `{t: "volst", v, muted}`.
 
+Al encender la Pi, PipeWire puede informar el volumen guardado (por ejemplo 50 %) y aun así sonar al 100 %
+hasta el primer cambio. Por eso el servidor lo reaplica al arrancar y cada vez que empieza a sonar algo
+(`watch_sound`); queda en el log como «volumen reaplicado».
+
 ## Apagar y reiniciar
 
 Botón rojo: dos toques seguidos apagan; mantenerlo apretado abre un menú con **Apagar** y **Reiniciar**.

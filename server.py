@@ -221,6 +221,47 @@ async def send_volume(client):
         await client.send(json.dumps({"t": "volst", "v": round(float(out[1]) * 100), "muted": "[MUTED]" in out}))
 
 
+volume_lock = asyncio.Lock()  # que reaplicar el volumen no pise un giro de la rueda
+
+
+async def reapply_volume():
+    """Vuelve a aplicar el volumen que PipeWire ya informa. Al encender la Pi puede decir 50 % y sonar
+    al 100 % hasta el primer cambio; como fijar el mismo valor podría no contar como cambio, se
+    mueve 1 % y se vuelve. No toca el silencio."""
+    async with volume_lock:
+        out = (await output(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])).split()
+        if len(out) < 2:
+            return
+        v = float(out[1])
+        await run("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{v - 0.01 if v >= 0.01 else 0.01:.2f}")
+        await run("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{v:.2f}")
+        logging.info("volumen reaplicado: %d %%", round(v * 100))
+
+
+def sound_open():
+    """¿Hay alguna salida de sonido abierta? (ALSA la cierra unos segundos después de pausar)"""
+    return any(f.read_text().strip() != "closed"
+               for f in Path("/proc/asound").glob("card*/pcm*p/sub*/status"))
+
+
+async def watch_sound():
+    """Reaplica el volumen cuando aparece la salida al encender y cada vez que empieza a sonar algo."""
+    ready = was_open = False
+    while True:
+        try:
+            if not ready:
+                ready = "alsa_output" in await output(["wpctl", "inspect", "@DEFAULT_AUDIO_SINK@"])
+                if ready:
+                    await reapply_volume()
+            is_open = sound_open()
+            if is_open and not was_open:
+                await reapply_volume()
+            was_open = is_open
+        except Exception as ex:  # no cortar la vigilancia por un error suelto
+            logging.warning("no pude reaplicar el volumen: %s", ex)
+        await asyncio.sleep(0.3 if ready else 1)
+
+
 def press_key(key, mods=()):
     # Teclado virtual real: más confiable que wtype para atajos (no cambia el keymap)
     code = KEYS[key]
@@ -619,7 +660,8 @@ async def dispatch(m, client):
         elif "d" in m:
             level = "5%+" if m["d"] > 0 else "5%-"
         if level:
-            await run("wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", level)
+            async with volume_lock:
+                await run("wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", level)
         await send_volume(client)
     elif t == "seek":
         res = await seek(float(m.get("s", 85)))
@@ -750,6 +792,7 @@ async def main():
               flush=True)
         asyncio.create_task(keep_extension_alive())
         asyncio.create_task(watch_outputs())
+        asyncio.create_task(watch_sound())
         asyncio.create_task(start_ble())
         await server.serve_forever()
 
