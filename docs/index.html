@@ -121,6 +121,7 @@
     <label>Scroll natural <input id="natural" type="checkbox" style="flex:0"></label>
     <label>Inercia del scroll <input id="inertia" type="checkbox" style="flex:0"></label>
     <label>Doble toque <input id="dbl" type="range" min="120" max="450" step="10"> <span id="dblv" style="min-width:52px;text-align:right"></span></label>
+    <button id="claudebtn" data-icon="terminal" title="Abre Claude Code en la pantalla de la Raspberry"> Abrir Claude Code</button>
   </div>
   <div id="padwrap">
     <div id="pad"><span id="status"></span>
@@ -275,6 +276,7 @@
     else if (m.t === 'seekres' && !m.ok && m.w && Date.now() - wheelFail < 3000) { /* la rueda: avisar una sola vez */ }
     else if (m.t === 'seekres' && !m.ok) { if (m.w) wheelFail = Date.now(); showTip($(body.classList.contains('watch') ? 'vidseek' : 'tvseek'), 'No encontré ningún video reproduciéndose'); vibrate(60); }
     else if (m.t === 'navres') { if (m.editable) openKb(); else if (m.a === 'ok' || m.a === 'back') closeKb(); }
+    else if (m.t === 'clauderes') showTip($(body.classList.contains('set') ? 'claudebtn' : 'setbtn'), m.ok ? 'Claude Code abierto en la Raspberry' : 'No se pudo abrir Claude Code');
     else if (m.t === 'volst') onVolume(m);
     else if (m.t === 'sleep') body.classList.toggle('asleep', m.on);
     else if (m.t === 'mtu') bleChunk = Math.max(20, Math.min(m.n - 3, 509));
@@ -619,6 +621,7 @@
     enter: 'M9 10l-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4',
     moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
     power: 'M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0',
+    terminal: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM6 9l3 3-3 3M12 15h5',
     tv: 'M4 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM8 2l4 5 4-5',
     home: 'M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5',
     mouse: 'M12 3a6 6 0 0 0-6 6v6a6 6 0 0 0 12 0V9a6 6 0 0 0-6-6zM12 7v4',
@@ -692,6 +695,7 @@
   tap($('pmreboot'), () => { closePower(); send({ t: 'reboot' }); vibrate(80); });
   tap($('pmcancel'), () => { closePower(); vibrate(); });
   $('powermenu').addEventListener('pointerdown', (ev) => { if (ev.target === $('powermenu')) closePower(); });
+  tap($('claudebtn'), () => { send({ t: 'claude' }); vibrate(30); });
   tap($('sleepbtn'),() => { send({ t: 'sleep' }); vibrate(30); });
   tap($('sleepov'), () => { send({ t: 'wake' }); vibrate(); });
   let clickSeq = 0;

@@ -26,6 +26,7 @@ BASE = Path(__file__).resolve().parent
 WEB = BASE / "docs"  # la misma carpeta que publica GitHub Pages
 ANIME = BASE / "anime"  # modo anime (pantalla para la tele, solo en la Pi)
 YOUTUBE = BASE / "youtube"  # modo YouTube (igual, con la sesión de Brave)
+CLAUDE_LAUNCHER = Path.home() / "Desktop" / "Claude-Code.desktop"  # botón de ⚙ en el celular
 PELIS = BASE / "pelis"  # modo pelis (películas de Cinecalidad y otros)
 MODS = {"ctrl": e.KEY_LEFTCTRL, "shift": e.KEY_LEFTSHIFT, "alt": e.KEY_LEFTALT, "logo": e.KEY_LEFTMETA}
 # Nombres de tecla que manda la página -> códigos evdev (las letras no cambian de lugar en es/latam)
@@ -209,7 +210,7 @@ def button(b, down):
 async def run(*args):
     async with key_lock:
         proc = await asyncio.create_subprocess_exec(*args)
-        await proc.wait()
+        return await proc.wait()
 
 
 async def send_volume(client):
@@ -518,6 +519,16 @@ async def open_browser(url):
               "/usr/bin/brave-browser-stable", "--force-device-scale-factor=1.5", url)
 
 
+async def open_claude():
+    """Abre el lanzador de Claude Code del escritorio, fuera de este servicio (ExitType=cgroup: la
+    terminal sigue viva aunque gio termine enseguida)."""
+    if not CLAUDE_LAUNCHER.exists():
+        logging.warning("no está el lanzador %s", CLAUDE_LAUNCHER)
+        return False
+    return await run("systemd-run", "--user", "--collect", "--quiet", "--property=ExitType=cgroup",
+                     "/usr/bin/gio", "launch", str(CLAUDE_LAUNCHER)) == 0
+
+
 async def open_app(name):
     """Anime, Pelis y YouTube: traer Brave al frente, esté lo que esté en pantalla, y abrir esa página."""
     try:
@@ -673,6 +684,8 @@ async def dispatch(m, client):
             await park()  # usando la cruceta el puntero no hace falta
             editable = await nav(a)
             await client.send(json.dumps({"t": "navres", "a": a, "editable": editable}))
+    elif t == "claude":  # ⚙ → abrir Claude Code en la pantalla de la Pi
+        await client.send(json.dumps({"t": "clauderes", "ok": await open_claude()}))
     elif t == "mute":
         await run("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle")
         await send_volume(client)

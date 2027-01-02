@@ -30,6 +30,16 @@ Corre como servicio de usuario: `systemctl --user restart pi-remote`.
   los dos dedos; libinput lo convierte en un gesto de pellizco que Brave (en Wayland) entiende.
 - 3 dedos hacia la derecha / izquierda: atrás / adelante · toque con 3: clic medio.
 
+## Claude Code
+
+⚙ → **Abrir Claude Code** abre en la pantalla de la Pi el lanzador `~/Desktop/Claude-Code.desktop`
+(mensaje `{t: "claude"}`; el servidor contesta `{t: "clauderes", ok}`).
+
+## Al encender la Pi
+
+`~/.config/autostart/brave.desktop` (fuera del repo) abre Brave, que restaura la última pantalla usada,
+en pantalla completa (`--start-fullscreen`). Para salir: el botón de pantalla completa del control (F11).
+
 ## Volumen
 
 La ruedita de volumen (fila de abajo) es como la del ratón vista desde arriba: deslizar el dedo a la
