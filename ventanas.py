@@ -9,7 +9,7 @@ import socket
 import struct
 
 MANAGER = "zwlr_foreign_toplevel_manager_v1"
-MINIMIZED, ACTIVATED = 1, 2  # estados de una ventana en el protocolo
+MINIMIZED, ACTIVATED, FULLSCREEN = 1, 2, 3  # estados de una ventana en el protocolo
 
 
 def _text(s):
@@ -53,10 +53,10 @@ class _Wayland:
             out += part
         return out
 
-    def bind(self, interface):
+    def bind(self, interface, version=1):
         name, _ = self.globals[interface]
         obj = self.new_id()
-        self.send(self.registry, 0, struct.pack("=I", name) + _text(interface) + struct.pack("=II", 1, obj))
+        self.send(self.registry, 0, struct.pack("=I", name) + _text(interface) + struct.pack("=II", version, obj))
         return obj
 
     def sync(self):
@@ -83,6 +83,33 @@ class _Wayland:
                     self.windows[obj]["states"] = struct.unpack_from(f"={n // 4}I", data, 4)
                 elif opcode == 6:
                     del self.windows[obj]
+
+
+def is_open(app_id):
+    """Si esa aplicación tiene alguna ventana abierta."""
+    w = _Wayland()
+    try:
+        w.manager = w.bind(MANAGER)
+        w.sync()
+        return any(v["app"] == app_id for v in w.windows.values())
+    finally:
+        w.sock.close()
+
+
+def fullscreen(app_id):
+    """Pone en pantalla completa las ventanas de esa aplicación. Devuelve si ya lo estaban todas."""
+    w = _Wayland()
+    try:
+        w.manager = w.bind(MANAGER, 2)  # set_fullscreen existe desde la versión 2
+        w.sync()
+        mine = {i: v for i, v in w.windows.items() if v["app"] == app_id}
+        pending = [i for i, v in mine.items() if FULLSCREEN not in v["states"]]
+        for i in pending:
+            w.send(i, 8, struct.pack("=I", 0))  # set_fullscreen, en la pantalla donde esté
+        w.sync()
+        return bool(mine) and not pending
+    finally:
+        w.sock.close()
 
 
 def bring_to_front(app_id):

@@ -404,8 +404,10 @@ const memo = new Map();
 let paginaActual = '';
 window.addEventListener('hashchange', render);
 
+function accionReintentar() { cacheYt.clear(); render(); }
 async function render() {
   if (paginaActual && foco && !viendo) memo.set(paginaActual, { k: foco.dataset.k, fila: (filaDe(foco) || {}).dataset?.fila, y: scrollY });
+  Reintento.cancelar();
   const r = ruta();
   const h = location.hash || '#/';
   paginaActual = h;
@@ -421,10 +423,12 @@ async function render() {
   try {
     const pagina = { inicio: pInicio, subs: pSubs, canales: pCanales, canal: pCanal, buscar: pBuscar, historial: pHistorial, tarde: pTarde }[r.nombre] || pInicio;
     await pagina(pant, r);
+    if (paginaActual === h) Reintento.listo();
   } catch (e) {
     if (paginaActual !== h) return;
     pant.innerHTML = `<div class="estado">${esc(e.message)}<div class="botones" data-fila="error">
       <button class="boton principal" data-f data-k="reintentar" data-accion="reintentar">Reintentar</button></div></div>`;
+    Reintento.programar(() => accionReintentar(), () => !foco || foco.dataset.k === 'reintentar');
   }
   if (paginaActual !== h) return;
   const m = memo.get(h);
@@ -664,7 +668,7 @@ try { ponerZoom(+localStorage.getItem('pitv-zoom') || 1); } catch (e) { ponerZoo
 function hacer(acc, el) {
   if (acc === 'zoom') { ponerZoom(zoom % 3 + 1); if (foco) enfocar(foco, { suave: false }); toast('Zoom ' + zoom + ' de 3'); return {}; }
   if (acc.startsWith('m-')) return hacerMenu(acc);
-  if (acc === 'reintentar') { cacheYt.clear(); render(); return {}; }
+  if (acc === 'reintentar') { accionReintentar(); return {}; }
   if (acc === 'anime') { location.href = '../anime/'; return {}; }
   if (acc === 'pelis') { location.href = '../pelis/'; return {}; }
   if (acc === 'fav') {
@@ -694,6 +698,12 @@ function pantallaCompleta(on) {
   if (on) Ficha.cerrar(); else if (viendo) { cerrarControles(); Ficha.abrir(); }
   return { winFull: on };
 }
+// Al encender la Pi el video se abre antes de que haya Wi-Fi: cuando llega, se carga de nuevo
+window.addEventListener('online', async () => {
+  const v = viendo;
+  await sleep(2000);
+  if (v && viendo === v && !v.arranco) { salirDelVideo(true); ver(v.id, v.desde); }
+});
 function ver(id, t = 0) {
   if (viendo && viendo.id === id) return;
   salirDelVideo(true);

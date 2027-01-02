@@ -301,8 +301,10 @@ const memo = new Map(); // foco y scroll de cada página, para volver al mismo l
 let paginaActual = '';
 window.addEventListener('hashchange', render);
 
+function accionReintentar() { cache.clear(); render(); }
 async function render() {
   if (paginaActual && foco && !viendo) memo.set(paginaActual, { k: foco.dataset.k, fila: (filaDe(foco) || {}).dataset?.fila, y: scrollY });
+  Reintento.cancelar();
   const r = ruta();
   const h = location.hash || '#/';
   if (r.nombre === 'ver' && paginaActual && !paginaActual.startsWith('#/ver/')) vinoDe = paginaActual;
@@ -319,10 +321,12 @@ async function render() {
   try {
     const pagina = { inicio: pInicio, serie: pSerie, catalogo: pCatalogo, horario: pHorario, buscar: pBuscar, lista: pLista, listas: Listas.pagina }[r.nombre] || pInicio;
     await pagina(pant, r);
+    if (paginaActual === h) Reintento.listo();
   } catch (e) {
     if (paginaActual !== h) return;
     pant.innerHTML = `<div class="estado">${esc(e.message)}<div class="botones" data-fila="error">
       <button class="boton principal" data-f data-k="reintentar" data-accion="reintentar">Reintentar</button></div></div>`;
+    Reintento.programar(() => accionReintentar(), () => !foco || foco.dataset.k === 'reintentar');
   }
   if (paginaActual !== h) return; // ya se fue a otra página mientras cargaba
   const m = memo.get(h);
@@ -684,7 +688,7 @@ function hacer(acc, el) {
   if (acc === 'zoom') { ponerZoom(zoom % 3 + 1); if (foco) enfocar(foco, { suave: false }); toast('Zoom ' + zoom + ' de 3'); return {}; }
   if (acc.startsWith('m-')) return hacerMenu(acc);
   if (acc.startsWith('l-')) return Listas.hacer(acc, el);
-  if (acc === 'reintentar') { cache.clear(); render(); return {}; }
+  if (acc === 'reintentar') { accionReintentar(); return {}; }
   if (acc === 'youtube') { location.href = '../youtube/'; return {}; }
   if (acc === 'pelis') { location.href = '../pelis/'; return {}; }
   if (acc === 'audio') {
@@ -747,6 +751,7 @@ async function ver(slug, n) {
     await listo();
     if (viendo !== v) return;
     v.serie = serie; v.embeds = epi.embeds;
+    Reintento.listo();
     const audios = Object.keys(epi.embeds).filter((k) => epi.embeds[k].length);
     if (!audios.length) throw new Error('Este episodio no tiene reproductores.');
     v.audio = audios.includes(estado.audio) ? estado.audio : audios[0];
@@ -761,6 +766,8 @@ async function ver(slug, n) {
     if (viendo !== v) return;
     $('#cargando').textContent = e.message;
     abrirControles();
+    // Sin datos (todavía no hay red): se vuelve a intentar solo
+    if (!v.serie) Reintento.programar(() => { salirDelVideo(true); ver(slug, n); }, () => viendo === v);
   }
 }
 

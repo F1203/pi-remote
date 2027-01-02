@@ -304,8 +304,10 @@ const memo = new Map(); // foco y scroll de cada página, para volver al mismo l
 let paginaActual = '';
 window.addEventListener('hashchange', render);
 
+function accionReintentar() { cache.clear(); paginaActual = ''; render(); }
 async function render() {
   if (paginaActual && foco && !viendo) memo.set(paginaActual, { k: foco.dataset.k, fila: (filaDe(foco) || {}).dataset?.fila, y: scrollY });
+  Reintento.cancelar();
   const r = ruta();
   const h = location.hash || '#/';
   if (r.nombre === 'ver' && paginaActual && !paginaActual.startsWith('#/ver/')) vinoDe = paginaActual;
@@ -323,10 +325,12 @@ async function render() {
   try {
     const pagina = { inicio: pInicio, peli: pPelicula, buscar: pBuscar, favoritos: pFavoritos, generos: pGeneros, genero: pGenero, listas: Listas.pagina }[r.nombre] || pInicio;
     await pagina(pant, r);
+    if (paginaActual === h) Reintento.listo();
   } catch (e) {
     if (paginaActual !== h) return;
     pant.innerHTML = `<div class="estado">${esc(e.message)}<div class="botones" data-fila="error">
       <button class="boton principal" data-f data-k="reintentar" data-accion="reintentar">Reintentar</button></div></div>`;
+    Reintento.programar(() => accionReintentar(), () => !foco || foco.dataset.k === 'reintentar');
   }
   if (paginaActual !== h) return; // ya se fue a otra página mientras cargaba
   const m = memo.get(h);
@@ -627,7 +631,7 @@ function hacer(acc, el) {
   if (acc === 'zoom') { ponerZoom(zoom % 3 + 1); if (foco) enfocar(foco, { suave: false }); toast('Zoom ' + zoom + ' de 3'); return {}; }
   if (acc.startsWith('m-')) return hacerMenu(acc);
   if (acc.startsWith('l-')) return Listas.hacer(acc, el);
-  if (acc === 'reintentar') { cache.clear(); paginaActual = ''; render(); return {}; }
+  if (acc === 'reintentar') { accionReintentar(); return {}; }
   if (acc === 'anime') { location.href = '../anime/'; return {}; }
   if (acc === 'youtube') { location.href = '../youtube/'; return {}; }
   if (acc === 'fav') {
@@ -712,6 +716,7 @@ async function verPelicula(slug) {
     await listo();
     if (viendo !== v) return;
     v.title = d.title; v.img = d.img; v.servidores = d.servidores; v.datos = d;
+    Reintento.listo();
     Ficha.pintar();
     if (!d.servidores.length) throw new Error('Esta película no tiene servidores para ver.');
     const guardado = estado.viendo[slug];
@@ -725,6 +730,8 @@ async function verPelicula(slug) {
     $('#cargando').textContent = e.message;
     pintarControles();
     abrirControles();
+    // Sin datos (todavía no hay red): se vuelve a intentar solo
+    if (!v.datos) Reintento.programar(() => { salirDelVideo(true); verPelicula(slug); }, () => viendo === v);
   }
 }
 

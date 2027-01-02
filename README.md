@@ -37,8 +37,12 @@ Corre como servicio de usuario: `systemctl --user restart pi-remote`.
 
 ## Al encender la Pi
 
-`~/.config/autostart/brave.desktop` (fuera del repo) abre Brave, que restaura la última pantalla usada,
-en pantalla completa (`--start-fullscreen`). Para salir: el botón de pantalla completa del control (F11).
+`~/.config/autostart/brave.desktop` (fuera del repo) llama a `arranque.py`: espera al servidor, abre Brave
+(que restaura la última pantalla usada) y, un segundo después de que aparece la ventana, la pone en pantalla
+completa. Para salir: el botón de pantalla completa del control (F11).
+
+Brave abre antes de que haya Wi-Fi: si una pantalla de anime, YouTube o pelis no pudo cargar, se reintenta
+sola cada 2 s (después de 15 intentos, cada 15 s) hasta que carga (`anime/reintento.js`).
 
 ## Volumen
 
